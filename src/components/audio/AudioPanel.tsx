@@ -10,13 +10,25 @@ import {
 } from 'lucide-react';
 import type { SelectedAudioClipRef } from '../../hooks/useAudioTimeline';
 import type { RecordedTake, RecordingScope, RecordingStatus } from '../../hooks/useVoiceRecorder';
-import { getClipPlayableDuration } from '../../services/audio/audioProcessing';
+import {
+  DEFAULT_DUCKING_SETTINGS,
+  DEFAULT_MASTER_MIXER,
+  getClipPlayableDuration,
+  type AudioMeterSnapshot,
+} from '../../services/audio/audioProcessing';
 import type { MicrophoneDeviceOption } from '../../services/audio/recordingService';
 import type {
   AudioAssetRecord,
+  AudioDuckingSettings,
   AudioTrackId,
   AudioTrackSettings,
+  BackgroundMusicClip,
+  MasterMixerSettings,
+  SoundEffectClip,
   VideoAudioProject,
+  VoiceAnalysisSummary,
+  VoiceEnhancementSettings,
+  VoiceoverClip,
 } from '../../types/audio';
 import type { VideoSceneDefinition } from '../../types/video';
 import { Button } from '../ui/Button';
@@ -26,11 +38,14 @@ import { AudioMixer } from './AudioMixer';
 import { AudioUploader } from './AudioUploader';
 import { AudioWaveform } from './AudioWaveform';
 import { SoundEffectsLibrary } from './SoundEffectsLibrary';
+import { VoiceEnhancementPanel } from './VoiceEnhancementPanel';
 import { VoiceRecorder } from './VoiceRecorder';
 
 export interface AudioPanelProps {
   project: VideoAudioProject;
   assets: Record<string, AudioAssetRecord>;
+  assetUrls: Record<string, string>;
+  meterSnapshot: AudioMeterSnapshot;
   effectiveScenes: VideoSceneDefinition[];
   activeSceneIndex: number;
   currentPlayheadSeconds: number;
@@ -63,20 +78,35 @@ export interface AudioPanelProps {
   };
   playingPreviewId: string | null;
   onTogglePreview: (id: string, src: string) => void;
+  onUpdateMaster: (patch: Partial<MasterMixerSettings>) => void;
+  onUpdateDucking: (patch: Partial<AudioDuckingSettings>) => void;
   onUpdateTrack: (trackId: AudioTrackId, patch: Partial<AudioTrackSettings>) => void;
+  onToggleTrackSolo: (trackId: AudioTrackId) => void;
+  onResetTrackLevel: (trackId: AudioTrackId) => void;
+  onResetAllLevels: () => void;
   onSaveRecordedTake: (take: RecordedTake, matchSceneDuration: boolean) => void;
   onUploadVoiceover: (file: File) => Promise<void>;
   onReplaceVoiceover: (clipId: string, file: File) => Promise<void>;
-  onUpdateVoiceover: (clipId: string, patch: Record<string, number>) => void;
+  onUpdateVoiceover: (clipId: string, patch: Partial<VoiceoverClip>) => void;
   onDeleteVoiceover: (clipId: string) => void;
+  onAnalyzeVoiceover: (
+    clipId: string,
+    settings: VoiceEnhancementSettings,
+  ) => Promise<VoiceAnalysisSummary | null>;
+  onApplyVoiceEnhancement: (
+    clipId: string,
+    settings: VoiceEnhancementSettings,
+  ) => Promise<unknown>;
+  onSetVoicePreviewMode: (clipId: string, mode: 'enhanced' | 'original') => void;
+  onResetVoiceOriginal: (clipId: string) => void;
   onMatchSceneToClip: (sceneId: string, clipId: string) => void;
   onAddSfxAtPlayhead: (sfxId: string) => void;
-  onUpdateSfx: (clipId: string, patch: Record<string, number>) => void;
+  onUpdateSfx: (clipId: string, patch: Partial<SoundEffectClip>) => void;
   onDeleteSfx: (clipId: string) => void;
   onResetPresets: () => void;
   onUploadMusic: (file: File) => Promise<void>;
   onEnableBuiltinMusic: () => void;
-  onUpdateMusic: (patch: Record<string, number | boolean>) => void;
+  onUpdateMusic: (patch: Partial<BackgroundMusicClip>) => void;
   onToggleMusicEnabled: (enabled: boolean) => void;
   onDeleteMusic: () => void;
   onSetSceneDuration: (sceneId: string, seconds: number) => void;
@@ -86,18 +116,29 @@ export interface AudioPanelProps {
 export function AudioPanel({
   project,
   assets,
+  assetUrls,
+  meterSnapshot,
   effectiveScenes,
   activeSceneIndex,
   selectedClip,
   recorder,
   playingPreviewId,
   onTogglePreview,
+  onUpdateMaster,
+  onUpdateDucking,
   onUpdateTrack,
+  onToggleTrackSolo,
+  onResetTrackLevel,
+  onResetAllLevels,
   onSaveRecordedTake,
   onUploadVoiceover,
   onReplaceVoiceover,
   onUpdateVoiceover,
   onDeleteVoiceover,
+  onAnalyzeVoiceover,
+  onApplyVoiceEnhancement,
+  onSetVoicePreviewMode,
+  onResetVoiceOriginal,
   onMatchSceneToClip,
   onAddSfxAtPlayhead,
   onUpdateSfx,
@@ -118,6 +159,9 @@ export function AudioPanel({
       ? project.voiceoverClips.find((c) => c.id === selectedClip.clipId) ?? null
       : null;
 
+  const enhanceTargetVoiceClip =
+    selectedVoiceClip ?? project.voiceoverClips[0] ?? null;
+
   const selectedSfxClip =
     selectedClip?.track === 'sfx'
       ? project.sfxClips.find((c) => c.id === selectedClip.clipId) ?? null
@@ -128,10 +172,63 @@ export function AudioPanel({
 
   return (
     <div className="audio-panel">
-      {/* Track Mixer */}
+      {/* 3-Level Track Mixer */}
       <CollapsibleSection title="Audio Mixer" icon={<Sliders size={13} />}>
-        <AudioMixer tracks={project.tracks} onUpdateTrack={onUpdateTrack} />
+        <AudioMixer
+          master={project.master ?? DEFAULT_MASTER_MIXER}
+          ducking={project.ducking ?? DEFAULT_DUCKING_SETTINGS}
+          tracks={project.tracks}
+          meters={meterSnapshot}
+          voiceoverClips={project.voiceoverClips}
+          sfxClips={project.sfxClips}
+          musicClip={project.musicClip}
+          musicEnabled={project.musicEnabled}
+          playingPreviewId={playingPreviewId}
+          onUpdateMaster={onUpdateMaster}
+          onUpdateDucking={onUpdateDucking}
+          onUpdateTrack={onUpdateTrack}
+          onToggleTrackSolo={onToggleTrackSolo}
+          onResetTrackLevel={onResetTrackLevel}
+          onResetAllLevels={onResetAllLevels}
+          onUpdateVoiceover={onUpdateVoiceover}
+          onUpdateSfx={onUpdateSfx}
+          onDeleteSfx={onDeleteSfx}
+          onUpdateMusic={onUpdateMusic}
+          onTogglePreview={onTogglePreview}
+        />
       </CollapsibleSection>
+
+      {/* Non-Destructive Voiceover Enhancement */}
+      {enhanceTargetVoiceClip && (
+        <CollapsibleSection
+          title="Voice Enhancement"
+          icon={<Sparkles size={13} />}
+          summary={
+            enhanceTargetVoiceClip.enhancementEnabled ? 'Enhanced' : 'Original'
+          }
+        >
+          <VoiceEnhancementPanel
+            key={enhanceTargetVoiceClip.id}
+            clip={enhanceTargetVoiceClip}
+            clipPreviewUrl={
+              enhanceTargetVoiceClip.staticSrc ??
+              assetUrls[enhanceTargetVoiceClip.assetId]
+            }
+            originalPreviewUrl={
+              enhanceTargetVoiceClip.originalStaticSrc ??
+              (enhanceTargetVoiceClip.originalAssetId
+                ? assetUrls[enhanceTargetVoiceClip.originalAssetId]
+                : undefined)
+            }
+            playingPreviewId={playingPreviewId}
+            onTogglePreview={onTogglePreview}
+            onAnalyze={onAnalyzeVoiceover}
+            onApply={onApplyVoiceEnhancement}
+            onSetPreviewMode={onSetVoicePreviewMode}
+            onResetOriginal={onResetVoiceOriginal}
+          />
+        </CollapsibleSection>
+      )}
 
       {/* Direct Voice Recording */}
       <CollapsibleSection title="Record Voiceover" icon={<Mic size={13} />}>
@@ -196,9 +293,9 @@ export function AudioPanel({
                     <span className="audio-mono">{playable.toFixed(1)}s</span>
                   </div>
 
-                  {asset && (
+                  {(asset?.waveformPeaks ?? clip.waveformPeaks) && (
                     <AudioWaveform
-                      peaks={asset.waveformPeaks}
+                      peaks={asset?.waveformPeaks ?? clip.waveformPeaks ?? []}
                       height={26}
                       trimStartRatio={
                         clip.trimStart / Math.max(0.1, clip.sourceDuration)
@@ -302,7 +399,7 @@ export function AudioPanel({
                   </div>
 
                   <div className="audio-clip-footer-btns">
-                    {activeScene && (
+                    {activeScene && !clip.isPreset && (
                       <Button
                         variant="secondary"
                         size="sm"

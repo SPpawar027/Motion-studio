@@ -83,12 +83,14 @@ export function AudioTimeline({
                   trimStart={clip.trimStart}
                   trimEnd={clip.trimEnd}
                   totalDuration={totalDuration}
-                  peaks={asset?.waveformPeaks}
+                  peaks={asset?.waveformPeaks ?? clip.waveformPeaks}
                   isSelected={
                     selectedClip?.track === 'voiceover' &&
                     selectedClip.clipId === clip.id
                   }
-                  isMuted={project.tracks.voiceover.muted}
+                  isMuted={
+                    project.tracks.voiceover.muted || Boolean(clip.muted)
+                  }
                   variant="voiceover"
                   snapPoints={snapPoints}
                   snapEnabled={snapToScenes}
@@ -130,7 +132,9 @@ export function AudioTimeline({
                   selectedClip?.track === 'sfx' &&
                   selectedClip.clipId === clip.id
                 }
-                isMuted={project.tracks.sfx.muted}
+                isMuted={
+                  project.tracks.sfx.muted || Boolean(clip.muted)
+                }
                 canTrim={false}
                 variant="sfx"
                 snapPoints={snapPoints}
@@ -180,7 +184,9 @@ export function AudioTimeline({
                   selectedClip?.track === 'music' &&
                   selectedClip.clipId === musicClip.id
                 }
-                isMuted={project.tracks.music.muted}
+                isMuted={
+                  project.tracks.music.muted || Boolean(musicClip.muted)
+                }
                 variant="music"
                 snapPoints={snapPoints}
                 snapEnabled={snapToScenes}

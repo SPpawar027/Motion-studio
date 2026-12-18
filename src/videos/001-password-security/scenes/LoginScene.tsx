@@ -1,17 +1,22 @@
 import {
   CheckCircle2,
-  Database as DatabaseIcon,
+  KeyRound,
   Lock,
-  ShieldAlert,
-  Smartphone,
+  ShieldCheck,
+  ShieldX,
+  UserCheck,
+  XCircle,
 } from 'lucide-react';
-import { useCurrentFrame, useVideoConfig } from 'remotion';
-import type { SceneRenderProps } from '../../../types/video';
+import { Easing, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import { AnimatedArrow } from '../../../components/visuals/AnimatedArrow';
+import { CameraStage } from '../../../components/visuals/CameraStage';
+import { Character, CharacterBubble } from '../../../components/visuals/characters';
+import { Database } from '../../../components/visuals/Database';
 import { Server } from '../../../components/visuals/Server';
+import type { SceneRenderProps } from '../../../types/video';
 import {
+  clamp,
   cursorVisibleAtFrame,
-  deterministicScramble,
   easeOutProgress,
   frameRangeProgress,
   greenSafeOpacity,
@@ -19,387 +24,671 @@ import {
   typedSliceAtFrame,
 } from '../../../utils/animation';
 import {
+  motionScaleReveal,
+  motionSceneTransition,
+  motionSlideUp,
+  motionSpringEntrance,
+} from '../../../utils/motionPresets';
+import {
   DEMO_PASSWORD,
-  ILLUSTRATIVE_HASH,
-  ILLUSTRATIVE_WRONG_HASH,
+  ILLUSTRATIVE_HASH_SHORT,
+  ILLUSTRATIVE_WRONG_HASH_SHORT,
   WRONG_PASSWORD,
 } from '../assets/constants';
 import { SceneFrame } from '../assets/SceneFrame';
+import {
+  getVoiceEnergyAtGlobalSec,
+  PASSWORD_SECURITY_SCENE_STARTS,
+} from '../assets/voiceoverData';
 
-export function LoginScene({
-  aspectRatio,
-  theme,
-  options,
-}: SceneRenderProps) {
+const SCENE_START = PASSWORD_SECURITY_SCENE_STARTS.loginVerification;
+
+export function LoginScene({ aspectRatio, theme, options }: SceneRenderProps) {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const sceneTime = frame / fps;
-
-  const isFailureDemo = options.loginOutcome === 'failure';
-  const enteredPassword = isFailureDemo ? WRONG_PASSWORD : DEMO_PASSWORD;
-  const computedTargetHash = isFailureDemo
-    ? ILLUSTRATIVE_WRONG_HASH
-    : ILLUSTRATIVE_HASH;
-
+  const { fps, durationInFrames } = useVideoConfig();
+  const t = frame / fps;
   const isVertical = aspectRatio.id === '9:16';
   const isSquare = aspectRatio.id === '1:1';
+  const speechEnergy = getVoiceEnergyAtGlobalSec(SCENE_START + t);
 
-  const headerIn = easeOutProgress(frame, fps, 0, 0.35);
-  const layoutIn = easeOutProgress(frame, fps, 0.1, 0.5);
+  const isFailure = options.loginOutcome === 'failure';
+  const enteredPassword = isFailure ? WRONG_PASSWORD : DEMO_PASSWORD;
+  const computedHash = isFailure
+    ? ILLUSTRATIVE_WRONG_HASH_SHORT
+    : ILLUSTRATIVE_HASH_SHORT;
 
-  // 1. Typing password in login box (0.3s .. 1.3s)
-  const typed = typedSliceAtFrame(enteredPassword, frame, fps, 0.3, 1.3);
-  const typingActive = sceneTime >= 0.25 && sceneTime < 1.4;
+  const sceneEnv = motionSceneTransition(
+    frame,
+    fps,
+    durationInFrames,
+    theme.isGreenScreen,
+  );
 
-  // 2. Travel from App -> Server (1.4s .. 2.4s)
-  const arrow1Progress = frameRangeProgress(frame, fps, 1.4, 2.4);
+  // Beat timings aligned to 0.0s .. 16.5s (30.5s .. 47.0s global)
+  const userIn = motionSpringEntrance(frame, fps, 0, 20, theme.isGreenScreen);
+  const loginCardIn = motionSpringEntrance(
+    frame,
+    fps,
+    0.1,
+    18,
+    theme.isGreenScreen,
+  );
 
-  // 3. Server hashes entered password (2.4s .. 3.6s)
-  const hashProgress = frameRangeProgress(frame, fps, 2.4, 3.6);
-  const isHashing = sceneTime >= 2.4 && sceneTime < 3.6;
-  const computedHashText =
-    sceneTime < 2.4
-      ? 'waiting...'
-      : deterministicScramble(
-          computedTargetHash,
-          hashProgress,
-          isFailureDemo ? 29 : 11,
-        );
+  // 0.4s - 1.75s: Typing password ("Aur jab aap dobara login karte ho,")
+  const typed = typedSliceAtFrame(enteredPassword, frame, fps, 0.4, 1.75);
+  const inputActive = t >= 0.3 && t < 2.2;
+  const cursorOn = cursorVisibleAtFrame(frame, fps, inputActive);
 
-  // 4. Compare hashes against stored DB hash (3.6s .. 4.5s)
-  const comparePhase = frameRangeProgress(frame, fps, 3.6, 4.5);
-  const resultReady = sceneTime >= 4.55;
-  const resultSpring = springAt(frame, fps, 4.55, {
-    damping: 13,
-    stiffness: 175,
+  // 1.85s - 2.15s: Log In button tap
+  const clickDown = frameRangeProgress(frame, fps, 1.82, 1.96);
+  const clickUp = frameRangeProgress(frame, fps, 1.96, 2.15);
+  const loginBtnScale = 1 - clickDown * 0.06 + clickUp * 0.06;
+
+  // 2.2s+: Progressive Server + Developer verification reveal
+  const showServer = t >= 2.2;
+  const serverIn = motionSlideUp(frame, fps, 2.2, 0.42, 22, theme.isGreenScreen);
+  const devIn = motionSpringEntrance(frame, fps, 2.4, 18, theme.isGreenScreen);
+  const devReveal = springAt(frame, fps, 2.4, {
+    damping: 14,
+    stiffness: 155,
     mass: 0.85,
   });
-  const bannerOpacity = frameRangeProgress(frame, fps, 3.65, 4.1);
 
-  const cardWidth = isVertical ? 600 : isSquare ? 370 : 450;
+  // 2.5s - 3.9s: Entered password flies to Server
+  const arrowProgress = frameRangeProgress(
+    frame,
+    fps,
+    2.5,
+    3.9,
+    Easing.inOut(Easing.cubic),
+  );
+
+  // 4.0s - 6.1s: Server re-hashes entered password
+  const hashProgress = frameRangeProgress(
+    frame,
+    fps,
+    4.0,
+    6.1,
+    Easing.inOut(Easing.cubic),
+  );
+  const hashingActive = t >= 3.95 && t < 6.15;
+  const hashReady = t >= 6.15;
+
+  // 4.5s: Stored DB reference enters progressively
+  const showDb = t >= 4.5;
+  const dbIn = motionScaleReveal(frame, fps, 4.5, 0.4, 0.9, theme.isGreenScreen);
+
+  // 6.2s - 8.6s: Side-by-side hash verification comparison
+  const comparePhase = frameRangeProgress(
+    frame,
+    fps,
+    6.2,
+    8.6,
+    Easing.inOut(Easing.cubic),
+  );
+
+  // 8.9s - 11.4s: Highlight "Original never stored!"
+  const zeroPlaintextHighlight =
+    t >= 8.9 && t < 11.6
+      ? clamp(
+          frameRangeProgress(frame, fps, 8.9, 9.35) -
+            frameRangeProgress(frame, fps, 11.2, 11.6),
+        )
+      : 0;
+
+  // 11.5s+: Result locks in
+  const resultReady = t >= 11.5;
+  const resultSpring = springAt(frame, fps, 11.5, {
+    damping: 12,
+    stiffness: 185,
+    mass: 0.78,
+  });
+
+  // Dynamic camera: Close on Alex login -> widen for pipeline -> gentle finale settle
+  const widen = easeOutProgress(frame, fps, 2.2, 3.3) * 0.065;
+  const finaleSettle = easeOutProgress(frame, fps, 11.4, 12.8) * 0.035;
+  const cameraZoom = 1.065 - widen + finaleSettle;
+  const cameraPanY = isVertical
+    ? 18 * (1 - easeOutProgress(frame, fps, 2.2, 3.3))
+    : 0;
+
+  const toneColor = isFailure ? theme.dangerColor : theme.successColor;
+  const toneBg = isFailure ? theme.dangerBg : theme.successBg;
+  const toneBorder = isFailure ? theme.dangerBorder : theme.successBorder;
+
+  // Smooth pose transitions on Alex & Developer
+  const alexResultBlend = frameRangeProgress(frame, fps, 11.45, 11.85);
+  const alexPose = resultReady ? (isFailure ? 'shrug' : 'thumbsUp') : 'holdingPhone';
+  const alexPrevPose = resultReady ? 'holdingPhone' : 'holdingPhone';
+  const alexTransP = resultReady ? alexResultBlend : 1;
+
+  const alexExpression = resultReady
+    ? isFailure
+      ? 'surprised'
+      : 'happy'
+    : t >= 2.4
+      ? 'curious'
+      : 'focused';
+
+  const devFinalPose = resultReady
+    ? isFailure
+      ? 'stopHand'
+      : 'thumbsUp'
+    : t >= 8.8
+      ? 'pointingUp'
+      : 'presenting';
+  const devPrevPose = resultReady
+    ? 'pointingUp'
+    : t >= 8.8
+      ? 'presenting'
+      : 'presenting';
+  const devTransP = resultReady
+    ? alexResultBlend
+    : t >= 8.8
+      ? frameRangeProgress(frame, fps, 8.75, 9.15)
+      : 1;
+
+  const devExpression = resultReady
+    ? isFailure
+      ? 'alert'
+      : 'relieved'
+    : t >= 8.8
+      ? 'explaining'
+      : 'focused';
+
+  const cardWidth = isVertical ? 600 : isSquare ? 415 : 445;
+  const charSize = isVertical ? 175 : isSquare ? 165 : 205;
 
   return (
-    <SceneFrame
-      aspectRatio={aspectRatio}
-      theme={theme}
-      badgeText={
-        isFailureDemo
-          ? 'Login Demo · Wrong Password'
-          : 'Scene 4 · Login Verification'
-      }
-      badgeTone={
-        resultReady ? (isFailureDemo ? 'danger' : 'accent') : 'secure'
-      }
-      title="Verifying Without Decrypting"
-      subtitle="The server hashes your login input and compares the two hashes."
-      headerOpacity={headerIn}
-    >
-      <div
-        style={{
-          width: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: isVertical ? 26 : 30,
-          opacity: greenSafeOpacity(layoutIn, theme.isGreenScreen),
-        }}
+    <div style={{ width: '100%', height: '100%', ...sceneEnv }}>
+      <SceneFrame
+        aspectRatio={aspectRatio}
+        theme={theme}
+        badgeText="Scene 4 · Login Verification"
+        badgeTone={isFailure && resultReady ? 'danger' : 'secure'}
+        title="Verify without decrypting."
+        subtitle="The server hashes your input and compares it against the stored hash."
       >
-        {/* Top Row: User Login -> Server */}
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: isVertical ? 'column' : 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: isVertical ? 8 : 16,
-          }}
-        >
-          {/* User Login Card */}
+        <CameraStage zoom={cameraZoom} panY={cameraPanY}>
           <div
             style={{
-              width: isVertical ? cardWidth : isSquare ? 340 : 410,
-              borderRadius: 24,
-              backgroundColor: theme.surfaceColor,
-              border: `2px solid ${theme.surfaceBorderColor}`,
-              boxShadow: theme.shadow,
-              padding: 22,
-              boxSizing: 'border-box',
+              width: '100%',
+              height: '100%',
               display: 'flex',
               flexDirection: 'column',
-              gap: 14,
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: isVertical ? 14 : 18,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: isVertical ? 'column' : 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: isVertical ? 12 : 26,
+                width: '100%',
+              }}
+            >
+              {/* Characters Bookend */}
               <div
                 style={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: 12,
-                  backgroundColor: theme.surfaceElevatedColor,
-                  border: `1px solid ${theme.surfaceBorderColor}`,
                   display: 'flex',
+                  flexDirection: isVertical ? 'row' : 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
+                  gap: isVertical ? 28 : 16,
+                  flexShrink: 0,
                 }}
               >
-                <Smartphone size={22} color={theme.accentPrimary} />
-              </div>
-              <div>
+                {/* Alex */}
                 <div
                   style={{
-                    fontSize: 21,
-                    fontWeight: 700,
-                    color: theme.textPrimary,
-                  }}
-                >
-                  Login Attempt
-                </div>
-                <div style={{ fontSize: 14, color: theme.textMuted }}>
-                  User enters password
-                </div>
-              </div>
-            </div>
-
-            <div
-              style={{
-                height: 56,
-                borderRadius: 12,
-                backgroundColor: theme.surfaceElevatedColor,
-                border: `2px solid ${
-                  typingActive
-                    ? theme.accentPrimary
-                    : theme.surfaceBorderColor
-                }`,
-                padding: '0 16px',
-                display: 'flex',
-                alignItems: 'center',
-                fontFamily: 'var(--font-mono)',
-                fontSize: 22,
-                fontWeight: 700,
-                color:
-                  isFailureDemo && typed.length > 0
-                    ? theme.dangerColor
-                    : theme.textPrimary,
-              }}
-            >
-              {typed}
-              {cursorVisibleAtFrame(frame, fps, typingActive) && (
-                <span style={{ color: theme.accentPrimary }}>|</span>
-              )}
-            </div>
-          </div>
-
-          <AnimatedArrow
-            theme={theme}
-            direction={isVertical ? 'down' : 'right'}
-            length={isVertical ? 74 : isSquare ? 88 : 130}
-            progress={arrow1Progress}
-            showPacket={arrow1Progress > 0 && arrow1Progress < 1}
-            packetLabel={enteredPassword}
-            packetTone={isFailureDemo ? 'danger' : 'accent'}
-          />
-
-          {/* Server Hash & Compare */}
-          <Server
-            theme={theme}
-            label="Auth Server"
-            sublabel={
-              isHashing
-                ? 'Hashing login input...'
-                : resultReady
-                  ? isFailureDemo
-                    ? 'Mismatch detected'
-                    : 'Verified match'
-                  : 'Never decrypts stored hash'
-            }
-            status={
-              resultReady
-                ? isFailureDemo
-                  ? 'error'
-                  : 'secure'
-                : isHashing
-                  ? 'processing'
-                  : 'idle'
-            }
-            width={isVertical ? cardWidth : isSquare ? 450 : 540}
-            minHeight={170}
-            pulseProgress={hashProgress * 2}
-          >
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-                padding: 12,
-                borderRadius: 14,
-                backgroundColor: theme.surfaceElevatedColor,
-                border: `1px solid ${theme.surfaceBorderColor}`,
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  fontSize: 14,
-                }}
-              >
-                <span style={{ color: theme.textMuted, fontWeight: 600 }}>
-                  Input Hash:
-                </span>
-                <span
-                  style={{
-                    fontFamily: 'var(--font-mono)',
-                    fontWeight: 700,
-                    color:
-                      sceneTime >= 3.6 && isFailureDemo
-                        ? theme.dangerColor
-                        : theme.accentPrimary,
-                  }}
-                >
-                  {computedHashText}
-                </span>
-              </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  fontSize: 14,
-                  opacity: 0.35 + 0.65 * comparePhase,
-                }}
-              >
-                <span
-                  style={{
-                    color: theme.textMuted,
-                    fontWeight: 600,
-                    display: 'inline-flex',
+                    display: 'flex',
+                    flexDirection: 'column',
                     alignItems: 'center',
                     gap: 6,
+                    ...userIn,
                   }}
                 >
-                  <DatabaseIcon size={14} /> Stored Hash:
-                </span>
-                <span
+                  {resultReady && !isFailure && (
+                    <CharacterBubble
+                      theme={theme}
+                      tone="accent"
+                      opacity={resultSpring}
+                      scale={0.8 + resultSpring * 0.2}
+                    >
+                      <UserCheck size={17} color={theme.successColor} />
+                      <span>Logged in!</span>
+                    </CharacterBubble>
+                  )}
+                  {resultReady && isFailure && (
+                    <CharacterBubble
+                      theme={theme}
+                      tone="danger"
+                      opacity={resultSpring}
+                      scale={0.8 + resultSpring * 0.2}
+                    >
+                      <XCircle size={17} color={theme.dangerColor} />
+                      <span>Wrong password!</span>
+                    </CharacterBubble>
+                  )}
+
+                  <Character
+                    role="user"
+                    theme={theme}
+                    posture="standing"
+                    expression={alexExpression}
+                    pose={alexPose}
+                    previousPose={alexPrevPose}
+                    transitionProgress={alexTransP}
+                    lookAt={resultReady ? 'center' : 'right'}
+                    headTiltDeg={resultReady && !isFailure ? 4 : 0}
+                    speechEnergy={speechEnergy * 0.45}
+                    blinkSeedOffset={0.6}
+                    size={charSize}
+                    withBackdropRing
+                    roleTag="Alex"
+                  />
+                </div>
+
+                {/* Developer */}
+                {devReveal > 0.02 && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 6,
+                      ...devIn,
+                    }}
+                  >
+                    {zeroPlaintextHighlight > 0.15 && !resultReady && (
+                      <CharacterBubble
+                        theme={theme}
+                        tone="accent"
+                        opacity={zeroPlaintextHighlight}
+                      >
+                        <Lock size={16} color={theme.accentSecondary} />
+                        <span>Original never stored!</span>
+                      </CharacterBubble>
+                    )}
+
+                    <Character
+                      role="developer"
+                      theme={theme}
+                      posture="standing"
+                      expression={devExpression}
+                      pose={devFinalPose}
+                      previousPose={devPrevPose}
+                      transitionProgress={devTransP}
+                      lookAt={resultReady ? 'center' : 'left'}
+                      speechEnergy={speechEnergy * 0.65}
+                      blinkSeedOffset={2.2}
+                      size={charSize}
+                      facing={isVertical ? 'left' : 'right'}
+                      withBackdropRing
+                      roleTag="Developer"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Technical Verification Stack */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: isVertical ? 10 : 12,
+                }}
+              >
+                {/* Login Attempt Card */}
+                <div
                   style={{
-                    fontFamily: 'var(--font-mono)',
-                    fontWeight: 700,
-                    color: theme.accentSecondary,
+                    width: cardWidth,
+                    borderRadius: 20,
+                    backgroundColor: theme.surfaceColor,
+                    border: `2px solid ${
+                      inputActive ? theme.accentBorder : theme.surfaceBorderColor
+                    }`,
+                    boxShadow: theme.shadow,
+                    padding: '14px 18px',
+                    boxSizing: 'border-box',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 14,
+                    ...loginCardIn,
                   }}
                 >
-                  {ILLUSTRATIVE_HASH}
-                </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <div
+                      style={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: 12,
+                        backgroundColor: theme.accentBg,
+                        border: `1px solid ${theme.accentBorder}`,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <KeyRound size={19} color={theme.accentPrimary} />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      <span style={{ fontSize: 13, color: theme.textMuted }}>
+                        Login Attempt
+                      </span>
+                      <span
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: 22,
+                          fontWeight: 800,
+                          color: isFailure ? theme.dangerColor : theme.textPrimary,
+                        }}
+                      >
+                        {typed || '••••••••'}
+                        {cursorOn && (
+                          <span style={{ color: theme.accentPrimary }}>|</span>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      padding: '9px 18px',
+                      borderRadius: 12,
+                      backgroundColor: theme.accentPrimary,
+                      color: '#FFFFFF',
+                      fontSize: 16,
+                      fontWeight: 700,
+                      transform: `scale(${loginBtnScale})`,
+                    }}
+                  >
+                    Log In
+                  </div>
+                </div>
+
+                {showServer && (
+                  <>
+                    <AnimatedArrow
+                      theme={theme}
+                      direction="down"
+                      length={isVertical ? 40 : 46}
+                      progress={arrowProgress}
+                      packetLabel={enteredPassword}
+                      packetTone={isFailure ? 'danger' : 'accent'}
+                    />
+
+                    <div style={serverIn}>
+                      <Server
+                        theme={theme}
+                        label="Server Verification"
+                        sublabel="Hash input & compare directly (zero decryption)"
+                        status={
+                          resultReady
+                            ? isFailure
+                              ? 'error'
+                              : 'secure'
+                            : hashingActive
+                              ? 'processing'
+                              : 'idle'
+                        }
+                        width={cardWidth}
+                        minHeight={isVertical ? 196 : 202}
+                        pulseProgress={t * 2}
+                      >
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr 1fr',
+                            gap: 12,
+                          }}
+                        >
+                          <div
+                            style={{
+                              borderRadius: 14,
+                              backgroundColor: theme.surfaceElevatedColor,
+                              border: `2px solid ${
+                                resultReady
+                                  ? toneBorder
+                                  : hashReady
+                                    ? theme.accentBorder
+                                    : theme.surfaceBorderColor
+                              }`,
+                              padding: '10px 13px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 4,
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: 13,
+                                fontWeight: 600,
+                                color: theme.textMuted,
+                              }}
+                            >
+                              Input Hash
+                            </span>
+                            <span
+                              style={{
+                                fontFamily: 'var(--font-mono)',
+                                fontSize: 15.5,
+                                fontWeight: 800,
+                                color: hashReady
+                                  ? isFailure
+                                    ? theme.dangerColor
+                                    : theme.accentSecondary
+                                  : theme.textMuted,
+                              }}
+                            >
+                              {t < 3.95
+                                ? 'waiting...'
+                                : hashingActive
+                                  ? `hashing ${Math.round(hashProgress * 100)}%`
+                                  : computedHash}
+                            </span>
+                          </div>
+
+                          <div
+                            style={{
+                              borderRadius: 14,
+                              backgroundColor:
+                                zeroPlaintextHighlight > 0.2
+                                  ? theme.accentBg
+                                  : theme.surfaceElevatedColor,
+                              border: `2px solid ${
+                                resultReady
+                                  ? toneBorder
+                                  : zeroPlaintextHighlight > 0.2
+                                    ? theme.accentPrimary
+                                    : theme.surfaceBorderColor
+                              }`,
+                              padding: '10px 13px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 4,
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: 13,
+                                fontWeight: 600,
+                                color: theme.textMuted,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 5,
+                              }}
+                            >
+                              <Lock size={12} color={theme.accentSecondary} />
+                              Stored Hash
+                            </span>
+                            <span
+                              style={{
+                                fontFamily: 'var(--font-mono)',
+                                fontSize: 15.5,
+                                fontWeight: 800,
+                                color: theme.accentSecondary,
+                              }}
+                            >
+                              {ILLUSTRATIVE_HASH_SHORT}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div
+                          style={{
+                            borderRadius: 12,
+                            backgroundColor: resultReady
+                              ? toneBg
+                              : theme.surfaceElevatedColor,
+                            border: `2px solid ${
+                              resultReady ? toneBorder : theme.surfaceBorderColor
+                            }`,
+                            padding: '10px 14px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 10,
+                            transform: `scale(${
+                              1 +
+                              (t >= 6.2 && !resultReady
+                                ? Math.sin(comparePhase * Math.PI * 3) * 0.02
+                                : 0)
+                            })`,
+                          }}
+                        >
+                          {resultReady ? (
+                            isFailure ? (
+                              <>
+                                <XCircle size={20} color={theme.dangerColor} />
+                                <span
+                                  style={{
+                                    fontFamily: 'var(--font-mono)',
+                                    fontSize: 15.5,
+                                    fontWeight: 800,
+                                    color: theme.dangerColor,
+                                  }}
+                                >
+                                  Hashes do not match
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <CheckCircle2 size={20} color={theme.successColor} />
+                                <span
+                                  style={{
+                                    fontFamily: 'var(--font-mono)',
+                                    fontSize: 15.5,
+                                    fontWeight: 800,
+                                    color: theme.successColor,
+                                  }}
+                                >
+                                  Match! Hash === Stored Hash
+                                </span>
+                              </>
+                            )
+                          ) : (
+                            <span
+                              style={{
+                                fontFamily: 'var(--font-mono)',
+                                fontSize: 14.5,
+                                fontWeight: 600,
+                                color: theme.textMuted,
+                              }}
+                            >
+                              {t >= 6.2
+                                ? 'Comparing stored hash vs input hash…'
+                                : 'No decryption needed'}
+                            </span>
+                          )}
+                        </div>
+                      </Server>
+                    </div>
+                  </>
+                )}
+
+                {showDb && (
+                  <div style={dbIn}>
+                    <Database
+                      theme={theme}
+                      label="Database (No Plaintext)"
+                      tableName="users"
+                      tone="secure"
+                      width={cardWidth}
+                      minHeight={102}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: 14.5,
+                          color: theme.textSecondary,
+                        }}
+                      >
+                        <span>stored_hash: {ILLUSTRATIVE_HASH_SHORT}</span>
+                        <span
+                          style={{
+                            color: theme.accentSecondary,
+                            fontWeight: 700,
+                            opacity: greenSafeOpacity(
+                              interpolate(zeroPlaintextHighlight, [0, 1], [0.78, 1]),
+                              theme.isGreenScreen,
+                            ),
+                          }}
+                        >
+                          Read-only check
+                        </span>
+                      </div>
+                    </Database>
+                  </div>
+                )}
               </div>
             </div>
-          </Server>
-        </div>
 
-        {/* Comparison & Outcome Banner */}
-        <div
-          style={{
-            opacity: greenSafeOpacity(bannerOpacity, theme.isGreenScreen),
-            transform: `scale(${resultReady ? 0.92 + 0.08 * resultSpring : 0.96})`,
-            width: '100%',
-            maxWidth: isVertical ? 820 : 1020,
-            padding: isVertical ? '22px 28px' : '22px 38px',
-            borderRadius: 24,
-            backgroundColor: resultReady
-              ? isFailureDemo
-                ? theme.dangerBg
-                : theme.successBg
-              : theme.surfaceColor,
-            border: `3px solid ${
-              resultReady
-                ? isFailureDemo
-                  ? theme.dangerBorder
-                  : theme.successBorder
-                : theme.surfaceBorderColor
-            }`,
-            boxShadow: theme.shadow,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 20,
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            {resultReady ? (
-              isFailureDemo ? (
-                <ShieldAlert size={38} color={theme.dangerColor} />
-              ) : (
-                <CheckCircle2 size={38} color={theme.successColor} />
-              )
-            ) : (
-              <Lock size={34} color={theme.accentSecondary} />
+            {resultReady && (
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: '12px 24px',
+                  borderRadius: 999,
+                  backgroundColor: toneBg,
+                  border: `2px solid ${toneBorder}`,
+                  boxShadow: theme.shadow,
+                  opacity: greenSafeOpacity(resultSpring, theme.isGreenScreen),
+                  transform: `translateY(${(1 - resultSpring) * 14}px) scale(${0.92 + resultSpring * 0.08})`,
+                }}
+              >
+                {isFailure ? (
+                  <ShieldX size={23} color={toneColor} />
+                ) : (
+                  <ShieldCheck size={23} color={toneColor} />
+                )}
+                <span
+                  style={{
+                    fontSize: isVertical ? 22 : 21,
+                    fontWeight: 800,
+                    color: toneColor,
+                  }}
+                >
+                  {isFailure
+                    ? 'Login rejected — hashes do not match.'
+                    : 'Verified! Your password was never stored.'}
+                </span>
+              </div>
             )}
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span
-                style={{
-                  fontSize: isVertical ? 30 : 28,
-                  fontWeight: 800,
-                  color: resultReady
-                    ? isFailureDemo
-                      ? theme.dangerColor
-                      : theme.successColor
-                    : theme.textPrimary,
-                  letterSpacing: '-0.02em',
-                }}
-              >
-                {!resultReady
-                  ? 'Comparing hashes...'
-                  : isFailureDemo
-                    ? 'Hashes Do Not Match · Login Failed'
-                    : 'Hashes Match · Login Successful'}
-              </span>
-              <span
-                style={{
-                  fontSize: isVertical ? 20 : 19,
-                  color: theme.textSecondary,
-                  fontWeight: 500,
-                }}
-              >
-                {!resultReady
-                  ? 'Checking hash(input) against stored digest'
-                  : isFailureDemo
-                    ? `"${WRONG_PASSWORD}" produces a different hash — access denied.`
-                    : 'Verified without ever storing or decrypting the password.'}
-              </span>
-            </div>
           </div>
-
-          <div
-            style={{
-              padding: '10px 18px',
-              borderRadius: 12,
-              backgroundColor: theme.surfaceColor,
-              border: `2px solid ${
-                resultReady
-                  ? isFailureDemo
-                    ? theme.dangerBorder
-                    : theme.successBorder
-                  : theme.surfaceBorderColor
-              }`,
-              fontFamily: 'var(--font-mono)',
-              fontSize: 22,
-              fontWeight: 800,
-              color: resultReady
-                ? isFailureDemo
-                  ? theme.dangerColor
-                  : theme.successColor
-                : theme.textSecondary,
-            }}
-          >
-            {!resultReady
-              ? 'hash === stored ?'
-              : isFailureDemo
-                ? 'hash ≠ stored'
-                : 'hash === stored'}
-          </div>
-        </div>
-      </div>
-    </SceneFrame>
+        </CameraStage>
+      </SceneFrame>
+    </div>
   );
 }

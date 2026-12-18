@@ -5,6 +5,7 @@ import type { VideoAudioProject } from '../../types/audio';
 import type {
   AspectRatioId,
   BackgroundSettings,
+  CaptionSettings,
   VideoDefinition,
   VideoOptionValue,
   VideoSceneDefinition,
@@ -24,6 +25,7 @@ export interface ExportDialogProps {
   videoOptions: Record<string, VideoOptionValue>;
   audioProject: VideoAudioProject | null;
   assetUrls: Record<string, string>;
+  captionSettings: CaptionSettings;
   onClose: () => void;
 }
 
@@ -37,6 +39,7 @@ export function ExportDialog({
   videoOptions,
   audioProject,
   assetUrls,
+  captionSettings,
   onClose,
 }: ExportDialogProps) {
   const {
@@ -64,6 +67,7 @@ export function ExportDialog({
     videoOptions,
     audioProject,
     assetUrls,
+    captionSettings,
   });
 
   useEffect(() => {

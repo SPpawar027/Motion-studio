@@ -31,7 +31,7 @@ No separate Node.js rendering service is required—rendering runs client-side i
 
 Click **Export Video** in the top studio toolbar to configure:
 
-- **Scope**: Current Scene, Selected Scenes, or Complete Video (e.g., `001-password-security` at 60 FPS = 25s / 1,500 frames).
+- **Scope**: Current Scene, Selected Scenes, or Complete Video (e.g., `001-password-security` with enhanced voiceover at 60 FPS = `47.0s` / `2,820` frames, or `51.0s` with the raw un-trimmed recording).
 - **Aspect Ratio**: `9:16`, `16:9`, `1:1`.
 - **Resolution**: `720p`, `1080p` (`1080×1920` default), `4K`.
 - **Frame Rate**: `30 FPS` or `60 FPS` (default).
@@ -78,4 +78,14 @@ Open the **Audio** tab in the right-side Inspector panel to manage three indepen
   - **Video-First**: Play the animation while recording narration directly at the timeline position.
   - **Voice-First**: Record or upload narration first, then adjust scene durations in **Scene Timing (Voice-First)** (or click **Match Scene**) so scene start times and total duration recalculate automatically without editing code.
 - **Multi-Track Timeline Editing**: Drag clips, trim edges, snap to scene boundaries, adjust individual clip volume/fades, toggle music looping and voiceover ducking, and use **Undo / Redo** (`⌘Z` / `⇧⌘Z`).
-- **Audio Export**: MP4 (`H.264 + AAC`) and WebM (`VP9/VP8 + Opus`) exports include all enabled audio tracks with fade envelopes and anti-clipping headroom, or toggle **Include enabled audio tracks** off in the Export dialog for video-only output.
+- **Three-Level Audio Mixer & Auto Ducking**:
+  - **Level 1 (Master)**: Master bus volume (`0–120%`), master mute, live combined level meter, anti-clipping safety limiter toggle, clipping indicator (`CLIP`), and **Reset All Audio Levels**.
+  - **Level 2 (Tracks)**: Independent sliders, mute, **Solo (`S`)**, live meters, and timeline visibility for **Voiceover** (default `100%`), **Sound Effects** (`30%`), and **Background Music** (`10%`).
+  - **Level 3 (Individual Clips)**: Expand **Clip Levels** in the mixer to preview, mute, or adjust volume per individual SFX, voiceover, or music clip without affecting sibling clips.
+  - **Auto Ducking**: Smoothly lowers background music (configurable `-60%` default) and loud SFX (`>= 45%` clip volume) whenever narration is active.
+- **Non-Destructive Voiceover Enhancement**:
+  - Expand **Voice Enhancement** in the **Audio** tab to toggle high-pass rumble removal, adaptive downward noise gate, clarity EQ/de-esser/compression, adaptive silence trimming (`-4.52s` on `001-password-security`, tightening `50.88s` → `46.36s`), optional filler review, pitch-preserving WSOLA speed (`0.85x–1.25x`), and `-16 dBFS` speech normalization.
+  - Switch anytime between **Enhanced** and **Original** for instant A/B listening, or click **Reset to Original** to restore raw audio and original scene/caption/SFX timing (`~51.0s`).
+  - Runs 100% client-side using Web Audio API (`OfflineAudioContext`) and TypeScript PCM DSP—no external FFmpeg or local backend required. (Because no Whisper STT server is bundled, timestamped Hinglish captions use project-level segment/word schedules remapped dynamically via `segmentMap`.)
+- **Synchronized Captions & Character Storytelling**: Enable or customize bottom Hinglish captions (`CaptionsOverlay`) in the **Settings** tab (style, size, position, keyword highlights) and toggle **Include synchronized captions** in the Export dialog.
+- **Audio & Caption Export**: MP4 (`H.264 + AAC`) and WebM (`VP9/VP8 + Opus`) exports include all enabled mixer/ducking settings and captions identically to studio preview, or toggle either off per export.

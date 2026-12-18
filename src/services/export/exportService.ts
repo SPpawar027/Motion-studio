@@ -12,6 +12,7 @@ import type {
 } from '../../types/export';
 import type {
   BackgroundSettings,
+  CaptionSettings,
   VideoDefinition,
   VideoOptionValue,
   VideoSceneDefinition,
@@ -27,6 +28,7 @@ export interface RunExportParams {
   videoOptions: Record<string, VideoOptionValue>;
   audioProject: VideoAudioProject | null;
   assetUrls: Record<string, string>;
+  captionSettings?: CaptionSettings;
   signal: AbortSignal;
   onProgress: (state: ExportProgressState) => void;
 }
@@ -100,6 +102,7 @@ export async function runVideoExport({
   videoOptions,
   audioProject,
   assetUrls,
+  captionSettings,
   signal,
   onProgress,
 }: RunExportParams): Promise<string> {
@@ -181,6 +184,12 @@ export async function runVideoExport({
 
   await waitForAssetsReady(signal);
 
+  const primaryVoice = audioProject?.voiceoverClips[0];
+  const activeVoiceSegmentMap =
+    primaryVoice && primaryVoice.previewMode !== 'original'
+      ? primaryVoice.segmentMap
+      : undefined;
+
   const inputProps = {
     videoId: video.id,
     sceneIds,
@@ -190,6 +199,14 @@ export async function runVideoExport({
     options: videoOptions,
     audioClips: resolvedAudioClips,
     muteAudio: muted,
+    limiterEnabled: audioProject?.master?.limiterEnabled ?? true,
+    captionSettings:
+      config.includeCaptions && captionSettings
+        ? { ...captionSettings, enabled: true }
+        : captionSettings
+          ? { ...captionSettings, enabled: false }
+          : undefined,
+    voiceSegmentMap: activeVoiceSegmentMap,
   };
 
   const composition = {

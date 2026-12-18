@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
   AspectRatioId,
   BackgroundSettings,
+  CaptionSettings,
   CountdownDuration,
   PlaybackSpeed,
   ResolvedStudioTheme,
+  StudioLayoutPreferences,
   StudioPreferences,
   StudioThemePreference,
   VideoOptionValue,
@@ -128,6 +130,29 @@ export function usePreferences() {
     [],
   );
 
+  const updateLayout = useCallback(
+    (patch: Partial<StudioLayoutPreferences>) => {
+      setPreferences((prev) => ({
+        ...prev,
+        layout: {
+          ...prev.layout,
+          ...patch,
+        },
+      }));
+    },
+    [],
+  );
+
+  const updateCaptions = useCallback((patch: Partial<CaptionSettings>) => {
+    setPreferences((prev) => ({
+      ...prev,
+      captions: {
+        ...prev.captions,
+        ...patch,
+      },
+    }));
+  }, []);
+
   return {
     preferences,
     resolvedTheme,
@@ -143,5 +168,7 @@ export function usePreferences() {
     setRecordingCountdown,
     setRecordingFullscreen,
     setVideoOption,
+    updateLayout,
+    updateCaptions,
   };
 }

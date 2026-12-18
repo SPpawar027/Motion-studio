@@ -1,6 +1,11 @@
-import { useCallback, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  PointerEvent as ReactPointerEvent,
+  TouchEvent as ReactTouchEvent,
+} from 'react';
 import {
+  ChevronDown,
+  ChevronUp,
   Magnet,
   Mic,
   Pause,
@@ -10,9 +15,11 @@ import {
   RotateCcw,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Square,
   Undo2,
   ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type { SelectedAudioClipRef } from '../../hooks/useAudioTimeline';
 import type { SceneOffset } from '../../hooks/usePlayback';
@@ -52,6 +59,10 @@ export interface PlaybackControlsProps {
   recordingCountdown: number | null;
   recordingElapsedSeconds: number;
   videoOptions: Record<string, VideoOptionValue>;
+  isMobileLayout: boolean;
+  isSmallMobile: boolean;
+  audioTracksCollapsed: boolean;
+  onToggleAudioTracksCollapsed: () => void;
   onTogglePlay: () => void;
   onQuickRecordVoice: () => void;
   onRestart: () => void;
@@ -70,7 +81,7 @@ export interface PlaybackControlsProps {
 }
 
 const SPEED_OPTIONS: PlaybackSpeed[] = [0.5, 1, 1.5, 2];
-const TIMELINE_ZOOMS = [1, 1.5, 2] as const;
+const TIMELINE_ZOOMS = [1, 1.5, 2, 3] as const;
 
 function formatTime(seconds: number): string {
   const safe = Math.max(0, seconds);
@@ -78,6 +89,10 @@ function formatTime(seconds: number): string {
   const secs = Math.floor(safe % 60);
   const tenths = Math.floor((safe * 10) % 10);
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+}
+
+function clampZoom(z: number): number {
+  return Math.min(3, Math.max(1, Number(z.toFixed(2))));
 }
 
 export function PlaybackControls({
@@ -99,6 +114,10 @@ export function PlaybackControls({
   recordingCountdown,
   recordingElapsedSeconds,
   videoOptions,
+  isMobileLayout,
+  isSmallMobile,
+  audioTracksCollapsed,
+  onToggleAudioTracksCollapsed,
   onTogglePlay,
   onQuickRecordVoice,
   onRestart,
@@ -115,9 +134,14 @@ export function PlaybackControls({
   onUndoAudio,
   onRedoAudio,
 }: PlaybackControlsProps) {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef<boolean>(false);
+  const pinchStartDistRef = useRef<number | null>(null);
+  const pinchStartZoomRef = useRef<number>(1);
+
   const [timelineZoom, setTimelineZoom] = useState<number>(1);
+  const [mobileExtrasOpen, setMobileExtrasOpen] = useState<boolean>(false);
 
   const seekFromClientX = useCallback(
     (clientX: number) => {
@@ -150,18 +174,138 @@ export function PlaybackControls({
     e.currentTarget.releasePointerCapture(e.pointerId);
   };
 
+  // Two-finger pinch-to-zoom on timeline scroll viewport
+  const handleTouchStart = (e: ReactTouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStartDistRef.current = Math.hypot(dx, dy);
+      pinchStartZoomRef.current = timelineZoom;
+    }
+  };
+
+  const handleTouchMove = (e: ReactTouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2 && pinchStartDistRef.current !== null) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      if (pinchStartDistRef.current > 10) {
+        const ratio = dist / pinchStartDistRef.current;
+        setTimelineZoom(clampZoom(pinchStartZoomRef.current * ratio));
+      }
+    }
+  };
+
+  const handleTouchEnd = () => {
+    pinchStartDistRef.current = null;
+  };
+
   const playheadPercent =
     totalDuration > 0 ? Math.min(100, (globalTime / totalDuration) * 100) : 0;
 
-  const hasVisibleAudioTracks =
-    audioProject.tracks.voiceover.visible ||
-    audioProject.tracks.sfx.visible ||
-    audioProject.tracks.music.visible;
+  // Keep playhead in view during zoomed playback
+  useEffect(() => {
+    if (!isPlaying || timelineZoom <= 1) return;
+    const container = scrollContainerRef.current;
+    const track = trackRef.current;
+    if (!container || !track) return;
+
+    const labelWidth = isMobileLayout ? 46 : 52;
+    const playheadX =
+      labelWidth + (track.clientWidth * playheadPercent) / 100;
+    const leftEdge = container.scrollLeft + labelWidth + 24;
+    const rightEdge = container.scrollLeft + container.clientWidth - 28;
+
+    if (playheadX < leftEdge || playheadX > rightEdge) {
+      container.scrollLeft = Math.max(
+        0,
+        playheadX - container.clientWidth * 0.45,
+      );
+    }
+  }, [isPlaying, timelineZoom, playheadPercent, isMobileLayout]);
+
+  const visibleAudioTrackCount =
+    (audioProject.tracks.voiceover.visible ? 1 : 0) +
+    (audioProject.tracks.sfx.visible ? 1 : 0) +
+    (audioProject.tracks.music.visible ? 1 : 0);
+
+  const isRecLive =
+    recordingStatus === 'recording' || recordingStatus === 'paused';
+  const isRecCountdown =
+    recordingStatus === 'countdown' && recordingCountdown !== null;
 
   return (
-    <footer className="studio-timeline">
-      {/* Multi-Track Scrollable Timeline */}
-      <div className="studio-timeline-scroll">
+    <footer className={`studio-timeline ${isMobileLayout ? 'is-mobile' : ''}`}>
+      {/* Timeline Lane Toggle Header (Compact on Mobile / Clean on Desktop) */}
+      <div className="studio-timeline-topbar">
+        <div className="studio-timecode">
+          <span className="studio-timecode-current">
+            {formatTime(globalTime)}
+          </span>
+          <span className="studio-timecode-total">
+            / {formatTime(totalDuration)}
+          </span>
+        </div>
+
+        <div className="studio-timeline-top-actions">
+          {visibleAudioTrackCount > 0 && (
+            <button
+              type="button"
+              className="timeline-collapse-btn"
+              onClick={onToggleAudioTracksCollapsed}
+              aria-expanded={!audioTracksCollapsed}
+            >
+              {audioTracksCollapsed ? (
+                <ChevronUp size={13} />
+              ) : (
+                <ChevronDown size={13} />
+              )}
+              <span>
+                {audioTracksCollapsed
+                  ? isSmallMobile
+                    ? `Audio (${visibleAudioTrackCount})`
+                    : `Show Audio (${visibleAudioTrackCount})`
+                  : isSmallMobile
+                    ? 'Audio'
+                    : 'Audio Tracks'}
+              </span>
+            </button>
+          )}
+
+          {isMobileLayout && (
+            <div className="timeline-zoom-stepper">
+              <button
+                type="button"
+                className="timeline-zoom-step-btn"
+                aria-label="Zoom out timeline"
+                disabled={timelineZoom <= 1}
+                onClick={() => setTimelineZoom((z) => clampZoom(z - 0.5))}
+              >
+                <ZoomOut size={14} />
+              </button>
+              <span className="timeline-zoom-val">{timelineZoom}x</span>
+              <button
+                type="button"
+                className="timeline-zoom-step-btn"
+                aria-label="Zoom in timeline"
+                disabled={timelineZoom >= 3}
+                onClick={() => setTimelineZoom((z) => clampZoom(z + 0.5))}
+              >
+                <ZoomIn size={14} />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Horizontally Scrollable Multi-Track Timeline */}
+      <div
+        ref={scrollContainerRef}
+        className="studio-timeline-scroll"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+      >
         <div
           className="studio-timeline-inner"
           style={{ width: `${timelineZoom * 100}%` }}
@@ -221,8 +365,8 @@ export function PlaybackControls({
             </div>
           </div>
 
-          {/* Synchronized Audio Tracks */}
-          {hasVisibleAudioTracks && (
+          {/* Synchronized Audio Tracks (Collapsible) */}
+          {!audioTracksCollapsed && visibleAudioTrackCount > 0 && (
             <AudioTimeline
               project={audioProject}
               assets={audioAssets}
@@ -241,33 +385,35 @@ export function PlaybackControls({
         </div>
       </div>
 
-      {/* Transport & Audio Edit Toolbar */}
-      <div className="studio-transport">
-        <div className="studio-timecode">
-          <span className="studio-timecode-current">
-            {formatTime(globalTime)}
-          </span>
-          <span className="studio-timecode-total">
-            / {formatTime(totalDuration)}
-          </span>
-        </div>
+      {/* Transport Bar (Adaptive Desktop vs Touch Mobile) */}
+      <div className={`studio-transport ${isMobileLayout ? 'is-mobile' : ''}`}>
+        {!isMobileLayout && (
+          <div className="studio-transport-left-info">
+            <span className="studio-transport-scene-meta">
+              Scene {sceneIndex + 1}/{scenes.length} · {scenes[sceneIndex]?.title}
+            </span>
+          </div>
+        )}
 
         <div className="studio-transport-center">
           <Tooltip
             label={
-              recordingStatus === 'recording' || recordingStatus === 'paused'
+              isRecLive
                 ? 'Stop Voice Recording'
                 : 'Record Voiceover (3s Countdown)'
             }
           >
             <Button
               variant={
-                recordingStatus === 'recording' ||
-                recordingStatus === 'countdown'
+                isRecLive || recordingStatus === 'countdown'
                   ? 'primary'
                   : 'secondary'
               }
-              size="sm"
+              size={isMobileLayout ? 'icon' : 'sm'}
+              className={isMobileLayout ? 'touch-icon-btn' : undefined}
+              aria-label={
+                isRecLive ? 'Stop Voice Recording' : 'Record Voiceover'
+              }
               onClick={onQuickRecordVoice}
               style={
                 recordingStatus === 'recording'
@@ -275,49 +421,52 @@ export function PlaybackControls({
                   : undefined
               }
             >
-              {recordingStatus === 'recording' ||
-              recordingStatus === 'paused' ? (
+              {isRecLive ? (
                 <>
-                  <Square size={11} />
-                  <span>
-                    Stop ({formatTime(recordingElapsedSeconds)})
-                  </span>
+                  <Square size={13} />
+                  {!isMobileLayout && (
+                    <span>Stop ({formatTime(recordingElapsedSeconds)})</span>
+                  )}
                 </>
-              ) : recordingStatus === 'countdown' &&
-                recordingCountdown !== null ? (
+              ) : isRecCountdown ? (
                 <>
-                  <Mic size={13} />
-                  <span>Starting {recordingCountdown}s...</span>
+                  <Mic size={15} />
+                  {!isMobileLayout && (
+                    <span>Starting {recordingCountdown}s...</span>
+                  )}
                 </>
               ) : (
                 <>
-                  <Mic size={13} color="var(--accent)" />
-                  <span>Record Voice</span>
+                  <Mic size={isMobileLayout ? 16 : 13} color="var(--accent)" />
+                  {!isMobileLayout && <span>Record Voice</span>}
                 </>
               )}
             </Button>
           </Tooltip>
 
-          <Tooltip label="Restart (R)">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Restart video"
-              onClick={onRestart}
-            >
-              <RotateCcw size={15} />
-            </Button>
-          </Tooltip>
+          {!isMobileLayout && (
+            <Tooltip label="Restart (R)">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Restart video"
+                onClick={onRestart}
+              >
+                <RotateCcw size={15} />
+              </Button>
+            </Tooltip>
+          )}
 
           <Tooltip label="Previous Scene (Left Arrow)">
             <Button
               variant="ghost"
               size="icon"
+              className={isMobileLayout ? 'touch-icon-btn' : undefined}
               aria-label="Previous scene"
               disabled={sceneIndex === 0}
               onClick={onPrevScene}
             >
-              <SkipBack size={15} />
+              <SkipBack size={isMobileLayout ? 17 : 15} />
             </Button>
           </Tooltip>
 
@@ -327,123 +476,167 @@ export function PlaybackControls({
             aria-label={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
             onClick={onTogglePlay}
           >
-            {isPlaying ? <Pause size={16} /> : <Play size={16} />}
+            {isPlaying ? (
+              <Pause size={isMobileLayout ? 18 : 16} />
+            ) : (
+              <Play size={isMobileLayout ? 18 : 16} />
+            )}
           </button>
 
           <Tooltip label="Next Scene (Right Arrow)">
             <Button
               variant="ghost"
               size="icon"
+              className={isMobileLayout ? 'touch-icon-btn' : undefined}
               aria-label="Next scene"
               disabled={sceneIndex >= scenes.length - 1}
               onClick={onNextScene}
             >
-              <SkipForward size={15} />
+              <SkipForward size={isMobileLayout ? 17 : 15} />
             </Button>
           </Tooltip>
+
+          {isMobileLayout && (
+            <Button
+              variant={mobileExtrasOpen ? 'secondary' : 'ghost'}
+              size="icon"
+              className="touch-icon-btn"
+              aria-label="Toggle extra playback controls"
+              aria-expanded={mobileExtrasOpen}
+              onClick={() => setMobileExtrasOpen((prev) => !prev)}
+            >
+              <SlidersHorizontal size={16} />
+            </Button>
+          )}
         </div>
 
-        <div className="studio-transport-right">
-          <Tooltip label="Undo Audio Edit">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Undo audio edit"
-              disabled={!canUndoAudio}
-              onClick={onUndoAudio}
-            >
-              <Undo2 size={14} />
-            </Button>
-          </Tooltip>
-
-          <Tooltip label="Redo Audio Edit">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Redo audio edit"
-              disabled={!canRedoAudio}
-              onClick={onRedoAudio}
-            >
-              <Redo2 size={14} />
-            </Button>
-          </Tooltip>
-
-          <Tooltip label="Snap Clips to Scene Boundaries">
-            <Button
-              variant={snapToScenes ? 'secondary' : 'ghost'}
-              size="icon"
-              aria-label="Snap to scene boundaries"
-              aria-pressed={snapToScenes}
-              onClick={onToggleSnap}
-              style={
-                snapToScenes
-                  ? {
-                      borderColor: 'var(--accent)',
-                      backgroundColor: 'var(--accent-soft)',
-                      color: 'var(--text-primary)',
-                    }
-                  : undefined
-              }
-            >
-              <Magnet size={13} />
-            </Button>
-          </Tooltip>
-
-          <select
-            aria-label="Playback speed"
-            value={playbackSpeed}
-            onChange={(e) =>
-              onPlaybackSpeedChange(Number(e.target.value) as PlaybackSpeed)
-            }
-            className="studio-select"
+        {/* Desktop Right Transport OR Expandable Mobile Controls Tray */}
+        {(!isMobileLayout || mobileExtrasOpen) && (
+          <div
+            className={`studio-transport-right ${
+              isMobileLayout ? 'is-mobile-tray' : ''
+            }`}
           >
-            {SPEED_OPTIONS.map((spd) => (
-              <option key={spd} value={spd}>
-                {spd}x
-              </option>
-            ))}
-          </select>
-
-          <Tooltip label="Timeline Zoom">
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <ZoomIn size={13} color="var(--text-secondary)" />
-              <select
-                aria-label="Timeline zoom"
-                value={timelineZoom}
-                onChange={(e) => setTimelineZoom(Number(e.target.value))}
-                className="studio-select"
+            {isMobileLayout && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="touch-icon-btn"
+                aria-label="Restart video"
+                onClick={onRestart}
               >
-                {TIMELINE_ZOOMS.map((z) => (
-                  <option key={z} value={z}>
-                    {z}x
-                  </option>
-                ))}
-              </select>
-            </div>
-          </Tooltip>
+                <RotateCcw size={15} />
+              </Button>
+            )}
 
-          <Tooltip label="Toggle Loop">
-            <Button
-              variant={loop ? 'secondary' : 'ghost'}
-              size="sm"
-              aria-label="Toggle Loop"
-              aria-pressed={loop}
-              onClick={() => onLoopChange(!loop)}
-              style={
-                loop
-                  ? {
-                      borderColor: 'var(--accent)',
-                      backgroundColor: 'var(--accent-soft)',
-                      color: 'var(--text-primary)',
-                    }
-                  : undefined
+            <Tooltip label="Undo Audio Edit">
+              <Button
+                variant="ghost"
+                size="icon"
+                className={isMobileLayout ? 'touch-icon-btn' : undefined}
+                aria-label="Undo audio edit"
+                disabled={!canUndoAudio}
+                onClick={onUndoAudio}
+              >
+                <Undo2 size={14} />
+              </Button>
+            </Tooltip>
+
+            <Tooltip label="Redo Audio Edit">
+              <Button
+                variant="ghost"
+                size="icon"
+                className={isMobileLayout ? 'touch-icon-btn' : undefined}
+                aria-label="Redo audio edit"
+                disabled={!canRedoAudio}
+                onClick={onRedoAudio}
+              >
+                <Redo2 size={14} />
+              </Button>
+            </Tooltip>
+
+            <Tooltip label="Snap Clips to Scene Boundaries">
+              <Button
+                variant={snapToScenes ? 'secondary' : 'ghost'}
+                size="icon"
+                className={isMobileLayout ? 'touch-icon-btn' : undefined}
+                aria-label="Snap to scene boundaries"
+                aria-pressed={snapToScenes}
+                onClick={onToggleSnap}
+                style={
+                  snapToScenes
+                    ? {
+                        borderColor: 'var(--accent)',
+                        backgroundColor: 'var(--accent-soft)',
+                        color: 'var(--text-primary)',
+                      }
+                    : undefined
+                }
+              >
+                <Magnet size={13} />
+              </Button>
+            </Tooltip>
+
+            <select
+              aria-label="Playback speed"
+              value={playbackSpeed}
+              onChange={(e) =>
+                onPlaybackSpeedChange(Number(e.target.value) as PlaybackSpeed)
               }
+              className="studio-select"
             >
-              <Repeat size={13} />
-              <span>Loop</span>
-            </Button>
-          </Tooltip>
-        </div>
+              {SPEED_OPTIONS.map((spd) => (
+                <option key={spd} value={spd}>
+                  {spd}x
+                </option>
+              ))}
+            </select>
+
+            {!isMobileLayout && (
+              <Tooltip label="Timeline Zoom">
+                <div
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                >
+                  <ZoomIn size={13} color="var(--text-secondary)" />
+                  <select
+                    aria-label="Timeline zoom"
+                    value={timelineZoom}
+                    onChange={(e) => setTimelineZoom(Number(e.target.value))}
+                    className="studio-select"
+                  >
+                    {TIMELINE_ZOOMS.map((z) => (
+                      <option key={z} value={z}>
+                        {z}x
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </Tooltip>
+            )}
+
+            <Tooltip label="Toggle Loop">
+              <Button
+                variant={loop ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-label="Toggle Loop"
+                aria-pressed={loop}
+                onClick={() => onLoopChange(!loop)}
+                style={
+                  loop
+                    ? {
+                        borderColor: 'var(--accent)',
+                        backgroundColor: 'var(--accent-soft)',
+                        color: 'var(--text-primary)',
+                      }
+                    : undefined
+                }
+              >
+                <Repeat size={13} />
+                <span>Loop</span>
+              </Button>
+            </Tooltip>
+          </div>
+        )}
       </div>
     </footer>
   );

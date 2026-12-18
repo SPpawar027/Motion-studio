@@ -3,7 +3,21 @@ export type AudioTrackId = 'voiceover' | 'sfx' | 'music';
 export interface AudioTrackSettings {
   volume: number; // 0..1
   muted: boolean;
+  solo?: boolean;
   visible: boolean;
+}
+
+export interface MasterMixerSettings {
+  volume: number; // 0..1
+  muted: boolean;
+  limiterEnabled: boolean;
+}
+
+export interface AudioDuckingSettings {
+  enabled: boolean;
+  musicDuckAmount: number; // 0..0.9
+  sfxDuckDuringVoice: boolean;
+  sfxDuckAmount: number; // 0..0.75
 }
 
 export interface AudioAssetRecord {
@@ -28,19 +42,105 @@ export interface TranscriptWordTimestamp {
   end: number;
 }
 
+export interface VoiceoverSegmentMapEntry {
+  origStart: number;
+  origEnd: number;
+  newStart: number;
+  newEnd: number;
+}
+
+export interface VoiceFillerCandidate {
+  id: string;
+  text: string;
+  start: number;
+  end: number;
+  reason: string;
+  remove: boolean;
+}
+
+export type SilenceRemovalPreset = 'gentle' | 'balanced' | 'custom';
+
+export interface DetectedSilenceCut {
+  id: string;
+  start: number;
+  end: number;
+  duration: number;
+  safeStart: number;
+  safeEnd: number;
+  keepDuration: number;
+  removedSeconds: number;
+  restored: boolean;
+}
+
+export interface VoiceEnhancementSettings {
+  noiseReduction: boolean;
+  silenceRemoval: boolean;
+  silencePreset: SilenceRemovalPreset;
+  /** Offset in dB above detected noise floor / relative to active speech. Default -24 dB relative. */
+  silenceThresholdOffsetDb: number;
+  /** Minimum silence duration (s) eligible for trimming. Default 0.65s (Gentle). */
+  minSilenceDurationSeconds: number;
+  /** Speech protection buffer (s) before next spoken word. Default 0.22s (220ms). */
+  preSpeechBufferSeconds: number;
+  /** Speech protection buffer (s) after previous spoken word. Default 0.16s (160ms). */
+  postSpeechBufferSeconds: number;
+  /** Retained natural pause between sentences (s). Default 0.34s (Gentle). */
+  maxPauseSeconds: number;
+  /** Crossfade duration (s) inside safe non-speech boundaries. Default 0.012s (12ms). */
+  crossfadeSeconds: number;
+  normalization: boolean;
+  deEss: boolean;
+  clarityEq: boolean;
+  compressionIntensity: 'off' | 'low' | 'medium' | 'high';
+  /** Pitch-preserving speed adjustment (0.85..1.20). */
+  playbackRate: number;
+  removedFillerIds: string[];
+  /** Individual cut IDs restored by the user so they are preserved untouched. */
+  restoredCutIds: string[];
+}
+
+export interface VoiceAnalysisSummary {
+  originalDuration: number;
+  enhancedDuration: number;
+  silenceRemovedSeconds: number;
+  peakDb: number;
+  rmsDb: number;
+  noiseFloorDb: number;
+  clippingSamples: number;
+  detectedSilences: { start: number; end: number; duration: number }[];
+  detectedCuts: DetectedSilenceCut[];
+  fillerCandidates: VoiceFillerCandidate[];
+}
+
 export interface VoiceoverClip {
   id: string;
   assetId: string;
   name: string;
+  /** Optional static src when bundled as a preset voiceover (e.g. /audio/voiceovers/...). */
+  staticSrc?: string;
+  /** Optional precomputed peaks for bundled preset voiceovers. */
+  waveformPeaks?: number[];
+  isPreset?: boolean;
   startTime: number;
   trimStart: number;
   trimEnd: number;
   sourceDuration: number;
   volume: number; // 0..1
+  muted?: boolean;
   fadeIn: number; // seconds
   fadeOut: number; // seconds
   sceneId?: string;
   transcriptTimestamps?: TranscriptWordTimestamp[];
+  /** Preserved non-destructive original source fields & DSP state. */
+  originalAssetId?: string;
+  originalStaticSrc?: string;
+  originalWaveformPeaks?: number[];
+  originalDuration?: number;
+  enhancementEnabled?: boolean;
+  previewMode?: 'enhanced' | 'original';
+  enhancementSettings?: VoiceEnhancementSettings;
+  analysisSummary?: VoiceAnalysisSummary;
+  segmentMap?: VoiceoverSegmentMapEntry[];
 }
 
 export interface SoundEffectDefinition {
@@ -65,6 +165,7 @@ export interface SoundEffectClip {
   trimEnd: number;
   sourceDuration: number;
   volume: number; // 0..1
+  muted?: boolean;
   fadeIn: number;
   fadeOut: number;
   isPreset?: boolean;
@@ -83,6 +184,7 @@ export interface BackgroundMusicClip {
   trimEnd: number;
   sourceDuration: number;
   volume: number; // 0..1
+  muted?: boolean;
   loop: boolean;
   fadeIn: number;
   fadeOut: number;
@@ -92,6 +194,8 @@ export interface BackgroundMusicClip {
 
 export interface VideoAudioProject {
   videoId: string;
+  master?: MasterMixerSettings;
+  ducking?: AudioDuckingSettings;
   tracks: Record<AudioTrackId, AudioTrackSettings>;
   voiceoverClips: VoiceoverClip[];
   sfxClips: SoundEffectClip[];
@@ -99,6 +203,7 @@ export interface VideoAudioProject {
   musicEnabled: boolean;
   sceneDurationOverrides: Record<string, number>;
   presetSeeded: boolean;
+  presetRevision?: number;
 }
 
 /**

@@ -29,6 +29,7 @@ export interface ExportConfig {
   videoCodec: ExportVideoCodec;
   quality: ExportQualityPreset;
   includeAudio: boolean;
+  includeCaptions: boolean;
 }
 
 export interface ExportFormatOption {

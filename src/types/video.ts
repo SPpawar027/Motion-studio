@@ -1,5 +1,10 @@
 import type { ComponentType } from 'react';
 
+import type {
+  VoiceFillerCandidate,
+  VoiceoverSegmentMapEntry,
+} from './audio';
+
 export type AspectRatioId = '9:16' | '16:9' | '1:1';
 
 export interface AspectRatioSpec {
@@ -98,6 +103,50 @@ export interface VideoPresetSfxEvent {
   whenOptionEquals?: { optionId: string; value: string | boolean };
 }
 
+export type CaptionPosition = 'bottom' | 'center' | 'top';
+export type CaptionFontSize = 'sm' | 'md' | 'lg';
+export type CaptionColorPreset = 'auto' | 'dark' | 'light' | 'purple';
+
+export interface CaptionSettings {
+  enabled: boolean;
+  position: CaptionPosition;
+  fontSize: CaptionFontSize;
+  colorPreset: CaptionColorPreset;
+  highlightKeywords: boolean;
+}
+
+export interface CaptionWord {
+  word: string;
+  start: number;
+  end: number;
+  highlight?: boolean;
+}
+
+export interface CaptionSegment {
+  id: string;
+  sceneId: string;
+  text: string;
+  start: number;
+  end: number;
+  keywords?: string[];
+  words?: CaptionWord[];
+}
+
+export interface VideoPresetVoiceover {
+  id: string;
+  name: string;
+  src: string;
+  durationSeconds: number;
+  waveformPeaks?: number[];
+  volume?: number;
+  fillerCandidates?: VoiceFillerCandidate[];
+  enhancedSrc?: string;
+  enhancedDurationSeconds?: number;
+  enhancedWaveformPeaks?: number[];
+  silenceRemovedSeconds?: number;
+  segmentMap?: VoiceoverSegmentMapEntry[];
+}
+
 export interface VideoDefinition {
   id: string;
   number: string;
@@ -107,6 +156,19 @@ export interface VideoDefinition {
   scenes: VideoSceneDefinition[];
   options?: VideoOptionDefinition[];
   presetSfx?: VideoPresetSfxEvent[];
+  presetVoiceover?: VideoPresetVoiceover;
+  captions?: CaptionSegment[];
+  /** Increment when updating bundled preset audio/durations so stale IndexedDB projects refresh cleanly. */
+  presetRevision?: number;
+}
+
+export interface StudioLayoutPreferences {
+  sidebarWidth: number;
+  settingsWidth: number;
+  timelineHeight: number;
+  sidebarCollapsed: boolean;
+  settingsCollapsed: boolean;
+  audioTracksCollapsed: boolean;
 }
 
 export interface StudioPreferences {
@@ -121,4 +183,6 @@ export interface StudioPreferences {
   recordingCountdown: CountdownDuration;
   recordingFullscreen: boolean;
   videoOptions: Record<string, Record<string, VideoOptionValue>>;
+  layout: StudioLayoutPreferences;
+  captions: CaptionSettings;
 }

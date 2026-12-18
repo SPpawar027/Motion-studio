@@ -1,14 +1,21 @@
 import type { CSSProperties } from 'react';
 import { Audio } from '@remotion/media';
 import { AbsoluteFill, Sequence, useVideoConfig } from 'remotion';
+import { CaptionsOverlay } from '../components/visuals/Captions';
 import {
   computeClipFrameVolume,
   resolveEffectiveScenes,
 } from '../services/audio/audioProcessing';
-import type { ResolvedCompositionAudioClip } from '../types/audio';
+import { remapTimeThroughSegmentMap } from '../services/audio/voiceEnhancement';
+import type {
+  ResolvedCompositionAudioClip,
+  VoiceoverSegmentMapEntry,
+} from '../types/audio';
 import type {
   AspectRatioId,
   BackgroundSettings,
+  CaptionSegment,
+  CaptionSettings,
   VideoOptionValue,
 } from '../types/video';
 import { ASPECT_RATIOS, resolveCanvasTheme } from '../utils/canvasTheme';
@@ -23,6 +30,9 @@ export type VideoCompositionProps = {
   options: Record<string, VideoOptionValue>;
   audioClips?: ResolvedCompositionAudioClip[];
   muteAudio?: boolean;
+  limiterEnabled?: boolean;
+  captionSettings?: CaptionSettings;
+  voiceSegmentMap?: VoiceoverSegmentMapEntry[];
 };
 
 const COMPOSITION_ROOT_VARS = {
@@ -41,6 +51,9 @@ export function VideoComposition({
   options,
   audioClips = [],
   muteAudio = false,
+  limiterEnabled = true,
+  captionSettings,
+  voiceSegmentMap,
 }: VideoCompositionProps) {
   const { fps, width } = useVideoConfig();
   const video = getVideoById(videoId);
@@ -51,6 +64,29 @@ export function VideoComposition({
     video.scenes,
     sceneDurations ?? {},
   );
+
+  // Remap video caption timestamps through active voiceover segmentMap (if enhanced)
+  const rawCaptions = video.captions ?? [];
+  const fullEffectiveStarts = new Map<string, number>();
+  let fullCursor = 0;
+  for (const sc of effectiveAllScenes) {
+    fullEffectiveStarts.set(sc.id, fullCursor);
+    fullCursor += sc.duration;
+  }
+
+  const resolvedCaptions: CaptionSegment[] =
+    voiceSegmentMap && voiceSegmentMap.length > 0
+      ? rawCaptions.map((seg) => ({
+          ...seg,
+          start: remapTimeThroughSegmentMap(seg.start, voiceSegmentMap),
+          end: remapTimeThroughSegmentMap(seg.end, voiceSegmentMap),
+          words: seg.words?.map((w) => ({
+            ...w,
+            start: remapTimeThroughSegmentMap(w.start, voiceSegmentMap),
+            end: remapTimeThroughSegmentMap(w.end, voiceSegmentMap),
+          })),
+        }))
+      : rawCaptions;
 
   const scenesToRender =
     sceneIds && sceneIds.length > 0
@@ -78,8 +114,13 @@ export function VideoComposition({
 
   // Anti-clipping headroom when multiple audio tracks play simultaneously
   const activeTrackCount = new Set(audioClips.map((c) => c.track)).size;
-  const antiClippingScale =
-    activeTrackCount >= 3 ? 0.8 : activeTrackCount === 2 ? 0.88 : 0.94;
+  const antiClippingScale = !limiterEnabled
+    ? 1.0
+    : activeTrackCount >= 3
+      ? 0.8
+      : activeTrackCount === 2
+        ? 0.88
+        : 0.94;
 
   return (
     <AbsoluteFill
@@ -127,6 +168,10 @@ export function VideoComposition({
           const from = offsets[index];
           const durationInFrames = Math.max(1, Math.round(scene.duration * fps));
           const SceneComponent = scene.component;
+          const sceneCaptions = resolvedCaptions.filter(
+            (c) => c.sceneId === scene.id,
+          );
+          const sceneGlobalStart = fullEffectiveStarts.get(scene.id) ?? 0;
 
           return (
             <Sequence
@@ -141,6 +186,15 @@ export function VideoComposition({
                   theme={theme}
                   options={options}
                 />
+                {captionSettings?.enabled && sceneCaptions.length > 0 && (
+                  <CaptionsOverlay
+                    captions={sceneCaptions}
+                    settings={captionSettings}
+                    aspectRatio={aspectSpec}
+                    theme={theme}
+                    globalTimeOffset={sceneGlobalStart}
+                  />
+                )}
               </AbsoluteFill>
             </Sequence>
           );

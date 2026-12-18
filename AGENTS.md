@@ -8,26 +8,36 @@ This repository is a personal technology animation studio built with React, Type
 src/
 ├── components/
 │   ├── studio/          # Core studio shell (Sidebar, PreviewCanvas, SettingsPanel, PlaybackControls)
-│   ├── visuals/         # Reusable visual primitives (Phone, Browser, Server, Database, AnimatedArrow)
+│   ├── audio/           # AudioPanel, VoiceRecorder, AudioMixer (3-level + ducking), VoiceEnhancementPanel
+│   ├── visuals/         # Reusable primitives (Phone, Browser, Server, Database, AnimatedArrow, Captions)
+│   │   └── characters/  # Pose-rigged 2D SVG Character system (poseRig.ts, Character.tsx)
 │   └── export/          # Export dialog, settings, and progress UI
 ├── hooks/
 │   ├── usePlayback.ts   # Remotion Player controller, seeking, scene offsets
-│   ├── usePreferences.ts# localStorage persistence for studio & video options
+│   ├── usePreferences.ts# localStorage persistence (aspect ratio, bg, captions, theme, video options)
+│   ├── useAudioTimeline.ts # IndexedDB project audio, 3-level mixer, undo/redo, voice enhancement state
 │   └── useVideoExport.ts# Export configuration, capability probing, progress & cancellation
 ├── remotion/
 │   ├── Root.tsx             # RemotionRoot registering all videos & individual scenes
-│   ├── VideoComposition.tsx # Shared multi-scene Sequenced composition
+│   ├── VideoComposition.tsx # Shared multi-scene Sequenced composition + CaptionsOverlay + Audio mixer
 │   └── SceneComposition.tsx # Single-scene composition wrapper
 ├── services/
+│   ├── audio/
+│   │   ├── audioProcessing.ts  # 3-level mixer resolution, meters, ducking & scene timing
+│   │   ├── voiceEnhancement.ts # Non-destructive Web Audio DSP (silence trim, WSOLA speed, EQ, segmentMap)
+│   │   ├── audioStorage.ts     # IndexedDB persistence for audio blobs & per-video mixer projects
+│   │   └── sfxCatalog.ts       # Shared sound effect library metadata
 │   └── export/
 │       ├── capabilities.ts  # Browser WebCodecs/alpha probing via canRenderMediaOnWeb()
 │       ├── exportService.ts # Direct browser rendering via renderMediaOnWeb() & renderFramesOnWeb()
 │       └── filename.ts      # Target resolution & deterministic filename helpers
 ├── types/
-│   ├── video.ts         # VideoDefinition, SceneRenderProps, CanvasTheme
+│   ├── audio.ts         # 3-level mixer, ducking, voice enhancement & segmentMap types
+│   ├── video.ts         # VideoDefinition, CaptionSegment, CaptionSettings, CanvasTheme
 │   └── export.ts        # ExportConfig, ExportMetrics, ExportProgressState
 ├── utils/
 │   ├── animation.ts     # Frame-based helpers wrapping Remotion interpolate() & spring()
+│   ├── motionPresets.ts # Reusable deterministic entrance/exit transforms & CameraStage
 │   ├── canvasTheme.ts   # Aspect ratios and theme palettes (including transparent & green screen)
 │   └── storage.ts       # localStorage load/save helpers
 ├── videos/
@@ -90,4 +100,7 @@ src/videos/
   1. Add `presetSfx?: VideoPresetSfxEvent[]` to the video's `config.ts`.
   2. Reference `sfxId`, `sceneId`, `offsetInScene` (seconds from the start of that scene), optional `duration`, `volume`, and optional `whenOptionEquals` condition.
   3. Because preset events anchor to `sceneId + offsetInScene`, adjusting scene durations in the Voice-first workflow automatically shifts downstream scene SFX timing.
-- **Speech Recognition Extensibility**: `VoiceoverClip` reserves `transcriptTimestamps?: TranscriptWordTimestamp[]` in `src/types/audio.ts` for future timestamp-based alignment without coupling AI dependencies.
+- **Three-Level Audio Hierarchy & Auto Ducking**: `resolveAudioClipsForComposition()` and `computeMixerMetersAtTime()` (`src/services/audio/audioProcessing.ts`) apply `Master (volume/mute/limiter) -> Track (volume/mute/solo) -> Clip (volume/mute/fades)` identically across preview meters and Remotion export `<Audio>` gain callbacks, automatically ducking background music and loud SFX (`>= 0.45`) when voiceover intervals are active.
+- **Non-Destructive Voiceover Processing & `segmentMap` Remapping**: `processVoiceoverAudioBuffer()` (`src/services/audio/voiceEnhancement.ts`) keeps the raw upload/recording untouched (`originalStaticSrc`/`originalAssetId`) and outputs an enhanced WAV alongside a `segmentMap`. When voiceover enhancement is applied or reset, `VideoComposition` remaps `video.captions` dynamically via `remapTimeThroughSegmentMap()`, while scene durations and anchored SFX recalculate automatically.
+- **Reusable Character Rig & Motion System**: Use `<Character>` (`src/components/visuals/characters/Character.tsx`) and `interpolatePoseRig()` (`poseRig.ts`) for smooth sitting/standing transitions, two-segment connected elbows/forearms, eye gaze (`lookAt`), and natural sitting desk + laptop geometry (screen oriented toward the character). Use deterministic entrance/exit helpers and `<CameraStage>` from `src/utils/motionPresets.ts` so every scene builds progressively instead of revealing all cards at frame 0.
+- **Speech Recognition Extensibility**: `VoiceoverClip` reserves `transcriptTimestamps?: TranscriptWordTimestamp[]` in `src/types/audio.ts` for future Whisper/STT word-level integration without coupling external AI dependencies.

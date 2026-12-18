@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useRef } from 'react';
 import type { ReactNode } from 'react';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 
 export interface DialogProps {
   open: boolean;
@@ -16,17 +17,8 @@ export function Dialog({
   ariaLabelledBy,
   children,
 }: DialogProps) {
-  useEffect(() => {
-    if (!open) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !disableEscape) {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [open, disableEscape, onClose]);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(open, panelRef, onClose, disableEscape);
 
   if (!open) return null;
 
@@ -42,7 +34,9 @@ export function Dialog({
         }
       }}
     >
-      <div className="ui-dialog-panel">{children}</div>
+      <div ref={panelRef} tabIndex={-1} className="ui-dialog-panel">
+        {children}
+      </div>
     </div>
   );
 }

@@ -2,6 +2,23 @@ import type { StudioPreferences } from '../types/video';
 
 const STORAGE_KEY = 'motion-studio:preferences:v1';
 
+export const DEFAULT_LAYOUT_PREFERENCES = {
+  sidebarWidth: 276,
+  settingsWidth: 304,
+  timelineHeight: 228,
+  sidebarCollapsed: false,
+  settingsCollapsed: false,
+  audioTracksCollapsed: false,
+};
+
+export const DEFAULT_CAPTION_SETTINGS = {
+  enabled: true,
+  position: 'bottom' as const,
+  fontSize: 'md' as const,
+  colorPreset: 'auto' as const,
+  highlightKeywords: true,
+};
+
 export const DEFAULT_PREFERENCES: StudioPreferences = {
   studioTheme: 'dark',
   videoId: '001-password-security',
@@ -17,6 +34,8 @@ export const DEFAULT_PREFERENCES: StudioPreferences = {
   recordingCountdown: 3,
   recordingFullscreen: true,
   videoOptions: {},
+  layout: DEFAULT_LAYOUT_PREFERENCES,
+  captions: DEFAULT_CAPTION_SETTINGS,
 };
 
 export function loadPreferences(): StudioPreferences {
@@ -33,6 +52,14 @@ export function loadPreferences(): StudioPreferences {
         ...(parsed.background ?? {}),
       },
       videoOptions: parsed.videoOptions ?? {},
+      layout: {
+        ...DEFAULT_LAYOUT_PREFERENCES,
+        ...(parsed.layout ?? {}),
+      },
+      captions: {
+        ...DEFAULT_CAPTION_SETTINGS,
+        ...(parsed.captions ?? {}),
+      },
     };
   } catch {
     return DEFAULT_PREFERENCES;

@@ -16,6 +16,7 @@ import type {
 import type {
   AspectRatioId,
   BackgroundSettings,
+  CaptionSettings,
   VideoDefinition,
   VideoOptionValue,
   VideoSceneDefinition,
@@ -30,6 +31,7 @@ export interface UseVideoExportParams {
   videoOptions: Record<string, VideoOptionValue>;
   audioProject: VideoAudioProject | null;
   assetUrls: Record<string, string>;
+  captionSettings: CaptionSettings;
 }
 
 const INITIAL_PROGRESS: ExportProgressState = {
@@ -60,6 +62,7 @@ export function useVideoExport({
   videoOptions,
   audioProject,
   assetUrls,
+  captionSettings,
 }: UseVideoExportParams) {
   const [config, setConfig] = useState<ExportConfig>(() => ({
     scope: 'complete',
@@ -73,6 +76,7 @@ export function useVideoExport({
     videoCodec: 'vp9',
     quality: 'high',
     includeAudio: true,
+    includeCaptions: captionSettings.enabled,
   }));
 
   const capabilityKey = `${config.aspectRatio}|${config.resolution}|${config.backgroundMode}|${config.quality}|${config.includeAudio}`;
@@ -107,12 +111,18 @@ export function useVideoExport({
       aspectRatio: studioAspectRatio ?? '9:16',
       customBackgroundColor:
         studioBackground.customColor || prev.customBackgroundColor,
+      includeCaptions: captionSettings.enabled,
       selectedSceneIds:
         prev.selectedSceneIds.length > 0
           ? prev.selectedSceneIds
           : effectiveScenes.map((s) => s.id),
     }));
-  }, [studioAspectRatio, studioBackground.customColor, effectiveScenes]);
+  }, [
+    studioAspectRatio,
+    studioBackground.customColor,
+    captionSettings.enabled,
+    effectiveScenes,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -267,6 +277,7 @@ export function useVideoExport({
         videoOptions,
         audioProject,
         assetUrls,
+        captionSettings,
         signal: controller.signal,
         onProgress: setProgress,
       });
@@ -305,6 +316,7 @@ export function useVideoExport({
     assetUrls,
     audioProject,
     canStartExport,
+    captionSettings,
     config,
     effectiveScenes,
     resolvedScenes,

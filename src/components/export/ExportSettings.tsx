@@ -281,6 +281,18 @@ export function ExportSettings({
               onChange={(includeAudio) => onUpdateConfig({ includeAudio })}
             />
           </div>
+
+          <div className="studio-field-row">
+            <span className="studio-field-label">
+              Include synchronized captions
+            </span>
+            <Switch
+              ariaLabel="Include synchronized captions in export"
+              checked={config.includeCaptions}
+              disabled={disabled}
+              onChange={(includeCaptions) => onUpdateConfig({ includeCaptions })}
+            />
+          </div>
         </div>
       )}
 

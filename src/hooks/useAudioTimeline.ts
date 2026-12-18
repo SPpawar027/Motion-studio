@@ -1,10 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BALANCED_TRACK_DEFAULTS,
   buildPresetSfxClips,
+  buildPresetVoiceoverClips,
   decodeAudioAndExtractPeaks,
+  DEFAULT_DUCKING_SETTINGS,
+  DEFAULT_MASTER_MIXER,
   getClipPlayableDuration,
   resolveEffectiveScenes,
 } from '../services/audio/audioProcessing';
+import {
+  analyzeVoiceAudioBuffer,
+  decodeAudioSource,
+  processVoiceoverAudioBuffer,
+  remapTimeThroughSegmentMap,
+} from '../services/audio/voiceEnhancement';
 import {
   deleteAudioAsset,
   getAudioAssetsForVideo,
@@ -15,11 +25,14 @@ import {
 import { BUILTIN_MUSIC_TRACK, getSfxById } from '../services/audio/sfxCatalog';
 import type {
   AudioAssetRecord,
+  AudioDuckingSettings,
   AudioTrackId,
   AudioTrackSettings,
   BackgroundMusicClip,
+  MasterMixerSettings,
   SoundEffectClip,
   VideoAudioProject,
+  VoiceEnhancementSettings,
   VoiceoverClip,
 } from '../types/audio';
 import type { VideoDefinition, VideoSceneDefinition } from '../types/video';
@@ -29,12 +42,29 @@ const MAX_HISTORY = 40;
 function createDefaultProject(video: VideoDefinition): VideoAudioProject {
   return {
     videoId: video.id,
+    master: { ...DEFAULT_MASTER_MIXER },
+    ducking: { ...DEFAULT_DUCKING_SETTINGS },
     tracks: {
-      voiceover: { volume: 1, muted: false, visible: true },
-      sfx: { volume: 0.85, muted: false, visible: true },
-      music: { volume: 0.35, muted: false, visible: true },
+      voiceover: {
+        volume: BALANCED_TRACK_DEFAULTS.voiceover,
+        muted: false,
+        solo: false,
+        visible: true,
+      },
+      sfx: {
+        volume: BALANCED_TRACK_DEFAULTS.sfx,
+        muted: false,
+        solo: false,
+        visible: true,
+      },
+      music: {
+        volume: BALANCED_TRACK_DEFAULTS.music,
+        muted: false,
+        solo: false,
+        visible: true,
+      },
     },
-    voiceoverClips: [],
+    voiceoverClips: buildPresetVoiceoverClips(video.id, video.presetVoiceover),
     sfxClips: buildPresetSfxClips(
       video.id,
       video.scenes,
@@ -44,6 +74,7 @@ function createDefaultProject(video: VideoDefinition): VideoAudioProject {
     musicEnabled: false,
     sceneDurationOverrides: {},
     presetSeeded: true,
+    presetRevision: video.presetRevision ?? 1,
   };
 }
 
@@ -107,7 +138,49 @@ export function useAudioTimeline(video: VideoDefinition) {
         setSelectedClip(null);
 
         if (savedProject) {
-          setProject(savedProject);
+          const targetRevision = video.presetRevision ?? 1;
+          if ((savedProject.presetRevision ?? 1) < targetRevision) {
+            const migrated: VideoAudioProject = {
+              ...savedProject,
+              master: savedProject.master ?? { ...DEFAULT_MASTER_MIXER },
+              ducking: savedProject.ducking ?? { ...DEFAULT_DUCKING_SETTINGS },
+              tracks: {
+                voiceover: {
+                  ...savedProject.tracks.voiceover,
+                  volume: BALANCED_TRACK_DEFAULTS.voiceover,
+                  solo: false,
+                },
+                sfx: {
+                  ...savedProject.tracks.sfx,
+                  volume: BALANCED_TRACK_DEFAULTS.sfx,
+                  solo: false,
+                },
+                music: {
+                  ...savedProject.tracks.music,
+                  volume: BALANCED_TRACK_DEFAULTS.music,
+                  solo: false,
+                },
+              },
+              voiceoverClips: video.presetVoiceover
+                ? buildPresetVoiceoverClips(video.id, video.presetVoiceover)
+                : savedProject.voiceoverClips,
+              sfxClips: [
+                ...buildPresetSfxClips(
+                  video.id,
+                  video.scenes,
+                  video.presetSfx ?? [],
+                ),
+                ...savedProject.sfxClips.filter((c) => !c.isPreset),
+              ],
+              sceneDurationOverrides: {},
+              presetSeeded: true,
+              presetRevision: targetRevision,
+            };
+            setProject(migrated);
+            saveVideoAudioProject(migrated).catch(() => {});
+          } else {
+            setProject(savedProject);
+          }
         } else {
           const fresh = createDefaultProject(video);
           setProject(fresh);
@@ -201,6 +274,107 @@ export function useAudioTimeline(video: VideoDefinition) {
     },
     [commitProject],
   );
+
+  const updateMasterSettings = useCallback(
+    (patch: Partial<MasterMixerSettings>) => {
+      commitProject((prev) => ({
+        ...prev,
+        master: {
+          ...(prev.master ?? DEFAULT_MASTER_MIXER),
+          ...patch,
+        },
+      }));
+    },
+    [commitProject],
+  );
+
+  const updateDuckingSettings = useCallback(
+    (patch: Partial<AudioDuckingSettings>) => {
+      commitProject((prev) => ({
+        ...prev,
+        ducking: {
+          ...(prev.ducking ?? DEFAULT_DUCKING_SETTINGS),
+          ...patch,
+        },
+      }));
+    },
+    [commitProject],
+  );
+
+  const toggleTrackSolo = useCallback(
+    (trackId: AudioTrackId) => {
+      commitProject((prev) => ({
+        ...prev,
+        tracks: {
+          ...prev.tracks,
+          [trackId]: {
+            ...prev.tracks[trackId],
+            solo: !prev.tracks[trackId].solo,
+            muted: prev.tracks[trackId].solo ? prev.tracks[trackId].muted : false,
+          },
+        },
+      }));
+    },
+    [commitProject],
+  );
+
+  const resetTrackLevel = useCallback(
+    (trackId: AudioTrackId) => {
+      commitProject((prev) => ({
+        ...prev,
+        tracks: {
+          ...prev.tracks,
+          [trackId]: {
+            ...prev.tracks[trackId],
+            volume: BALANCED_TRACK_DEFAULTS[trackId],
+            muted: false,
+            solo: false,
+          },
+        },
+      }));
+    },
+    [commitProject],
+  );
+
+  const resetAllAudioLevels = useCallback(() => {
+    commitProject((prev) => ({
+      ...prev,
+      master: { ...DEFAULT_MASTER_MIXER },
+      ducking: { ...DEFAULT_DUCKING_SETTINGS },
+      tracks: {
+        voiceover: {
+          ...prev.tracks.voiceover,
+          volume: BALANCED_TRACK_DEFAULTS.voiceover,
+          muted: false,
+          solo: false,
+        },
+        sfx: {
+          ...prev.tracks.sfx,
+          volume: BALANCED_TRACK_DEFAULTS.sfx,
+          muted: false,
+          solo: false,
+        },
+        music: {
+          ...prev.tracks.music,
+          volume: BALANCED_TRACK_DEFAULTS.music,
+          muted: false,
+          solo: false,
+        },
+      },
+      voiceoverClips: prev.voiceoverClips.map((c) => ({
+        ...c,
+        volume: 1,
+        muted: false,
+      })),
+      sfxClips: prev.sfxClips.map((c) => ({
+        ...c,
+        muted: false,
+      })),
+      musicClip: prev.musicClip
+        ? { ...prev.musicClip, volume: 0.35, muted: false }
+        : null,
+    }));
+  }, [commitProject]);
 
   const registerBlobAsset = useCallback(
     async (params: {
@@ -337,6 +511,9 @@ export function useAudioTimeline(video: VideoDefinition) {
                   ...c,
                   assetId: newAsset.id,
                   name: params.name,
+                  staticSrc: undefined,
+                  waveformPeaks: undefined,
+                  isPreset: false,
                   trimStart: 0,
                   trimEnd: 0,
                   sourceDuration: newAsset.durationSeconds,
@@ -642,6 +819,255 @@ export function useAudioTimeline(video: VideoDefinition) {
     });
   }, [commitProject, video.scenes]);
 
+  // Helper to resolve the pristine original source of any voiceover clip
+  const getVoiceOriginalSource = useCallback(
+    (clip: VoiceoverClip): Blob | string | null => {
+      if (clip.originalStaticSrc) return clip.originalStaticSrc;
+      if (clip.originalAssetId && assets[clip.originalAssetId]) {
+        return assets[clip.originalAssetId].blob;
+      }
+      if (clip.staticSrc) return clip.staticSrc;
+      if (assets[clip.assetId]) return assets[clip.assetId].blob;
+      return null;
+    },
+    [assets],
+  );
+
+  const analyzeVoiceClip = useCallback(
+    async (clipId: string, settings: VoiceEnhancementSettings) => {
+      const clip = project.voiceoverClips.find((c) => c.id === clipId);
+      if (!clip) return null;
+      const source = getVoiceOriginalSource(clip);
+      if (!source) return null;
+      const buffer = await decodeAudioSource(source);
+      const summary = analyzeVoiceAudioBuffer(
+        buffer,
+        settings,
+        clip.isPreset ? video.presetVoiceover?.fillerCandidates : undefined,
+      );
+      commitProject(
+        (prev) => ({
+          ...prev,
+          voiceoverClips: prev.voiceoverClips.map((c) =>
+            c.id === clipId
+              ? { ...c, analysisSummary: summary, enhancementSettings: settings }
+              : c,
+          ),
+        }),
+        false,
+      );
+      return summary;
+    },
+    [commitProject, getVoiceOriginalSource, project.voiceoverClips, video.presetVoiceover?.fillerCandidates],
+  );
+
+  const applyVoiceEnhancement = useCallback(
+    async (clipId: string, settings: VoiceEnhancementSettings) => {
+      const clip = project.voiceoverClips.find((c) => c.id === clipId);
+      if (!clip) return null;
+      const source = getVoiceOriginalSource(clip);
+      if (!source) {
+        throw new Error('Original voiceover audio source is unavailable.');
+      }
+
+      const buffer = await decodeAudioSource(source);
+      const processed = await processVoiceoverAudioBuffer(
+        buffer,
+        settings,
+        clip.isPreset ? video.presetVoiceover?.fillerCandidates : undefined,
+      );
+
+      const newAsset = await registerBlobAsset({
+        kind: 'voiceover',
+        name: `${clip.name} (Enhanced)`,
+        blob: processed.blob,
+        mimeType: 'audio/wav',
+        durationSeconds: processed.durationSeconds,
+        waveformPeaks: processed.waveformPeaks,
+      });
+
+      commitProject((prev) => {
+        const preservedOriginalAssetId =
+          clip.originalAssetId ?? (clip.staticSrc ? undefined : clip.assetId);
+        const preservedOriginalStaticSrc =
+          clip.originalStaticSrc ?? clip.staticSrc;
+        const preservedOriginalPeaks =
+          clip.originalWaveformPeaks ??
+          assets[clip.assetId]?.waveformPeaks ??
+          clip.waveformPeaks;
+        const preservedOriginalDur =
+          clip.originalDuration ?? clip.sourceDuration;
+
+        // Recalculate scene durations cleanly when modifying complete-video voiceover
+        const nextOverrides: Record<string, number> = {
+          ...prev.sceneDurationOverrides,
+        };
+        if (!clip.sceneId && video.scenes.length > 0 && processed.segmentMap.length > 0) {
+          // If base video has an original baseline segmentMap, map through orig times cleanly
+          const baselineDur = preservedOriginalDur;
+          const totalVideoBase = video.scenes.reduce((s, sc) => s + sc.duration, 0);
+          let origCursor = 0;
+          let mappedPrevEnd = 0;
+
+          for (let i = 0; i < video.scenes.length; i++) {
+            const sc = video.scenes[i];
+            const propDuration =
+              (sc.duration / Math.max(0.1, totalVideoBase)) * baselineDur;
+            origCursor += propDuration;
+            const mappedEnd =
+              i === video.scenes.length - 1
+                ? Math.max(mappedPrevEnd + 1, processed.durationSeconds + 0.35)
+                : remapTimeThroughSegmentMap(origCursor, processed.segmentMap);
+            const sceneDur = Math.max(
+              1.5,
+              Number((mappedEnd - mappedPrevEnd).toFixed(1)),
+            );
+            nextOverrides[sc.id] = sceneDur;
+            mappedPrevEnd += sceneDur;
+          }
+        }
+
+        const updatedScenes = resolveEffectiveScenes(video.scenes, nextOverrides);
+        const starts = new Map<string, number>();
+        let cursor = 0;
+        for (const s of updatedScenes) {
+          starts.set(s.id, cursor);
+          cursor += s.duration;
+        }
+
+        const nextSfx = prev.sfxClips.map((sfx) => {
+          if (sfx.sceneId && typeof sfx.sceneOffset === 'number') {
+            return {
+              ...sfx,
+              startTime: Number(
+                ((starts.get(sfx.sceneId) ?? 0) + sfx.sceneOffset).toFixed(3),
+              ),
+            };
+          }
+          return sfx;
+        });
+
+        return {
+          ...prev,
+          sceneDurationOverrides: nextOverrides,
+          sfxClips: nextSfx,
+          voiceoverClips: prev.voiceoverClips.map((c) =>
+            c.id === clipId
+              ? {
+                  ...c,
+                  assetId: newAsset.id,
+                  staticSrc: undefined,
+                  waveformPeaks: processed.waveformPeaks,
+                  sourceDuration: processed.durationSeconds,
+                  trimStart: 0,
+                  trimEnd: 0,
+                  originalAssetId: preservedOriginalAssetId,
+                  originalStaticSrc: preservedOriginalStaticSrc,
+                  originalWaveformPeaks: preservedOriginalPeaks,
+                  originalDuration: preservedOriginalDur,
+                  enhancementEnabled: true,
+                  previewMode: 'enhanced',
+                  enhancementSettings: settings,
+                  analysisSummary: processed.summary,
+                  segmentMap: processed.segmentMap,
+                }
+              : c,
+          ),
+        };
+      });
+
+      return processed;
+    },
+    [
+      assets,
+      commitProject,
+      getVoiceOriginalSource,
+      project.voiceoverClips,
+      registerBlobAsset,
+      video.presetVoiceover?.fillerCandidates,
+      video.scenes,
+    ],
+  );
+
+  const setVoicePreviewMode = useCallback(
+    (clipId: string, mode: 'enhanced' | 'original') => {
+      commitProject(
+        (prev) => ({
+          ...prev,
+          voiceoverClips: prev.voiceoverClips.map((c) =>
+            c.id === clipId ? { ...c, previewMode: mode } : c,
+          ),
+        }),
+        false,
+      );
+    },
+    [commitProject],
+  );
+
+  const resetVoiceEnhancementToOriginal = useCallback(
+    (clipId: string) => {
+      commitProject((prev) => {
+        const clip = prev.voiceoverClips.find((c) => c.id === clipId);
+        if (!clip) return prev;
+        const origAssetId = clip.originalAssetId;
+        const origStatic = clip.originalStaticSrc;
+        const origPeaks = clip.originalWaveformPeaks;
+        const origDur = clip.originalDuration ?? clip.sourceDuration;
+
+        // If preset video had pre-enhanced default vs pure original 50.88s, adjust scene overrides cleanly
+        const origVideoScenes = video.scenes;
+        const totalDefault = origVideoScenes.reduce((s, sc) => s + sc.duration, 0);
+        const scaleBack = origDur / Math.max(0.1, totalDefault);
+        const nextOverrides: Record<string, number> = {};
+        if (!clip.sceneId && Math.abs(scaleBack - 1) > 0.03) {
+          for (const sc of origVideoScenes) {
+            nextOverrides[sc.id] = Number((sc.duration * scaleBack).toFixed(1));
+          }
+        }
+
+        const updatedScenes = resolveEffectiveScenes(video.scenes, nextOverrides);
+        const starts = new Map<string, number>();
+        let cursor = 0;
+        for (const s of updatedScenes) {
+          starts.set(s.id, cursor);
+          cursor += s.duration;
+        }
+
+        return {
+          ...prev,
+          sceneDurationOverrides: nextOverrides,
+          sfxClips: prev.sfxClips.map((sfx) =>
+            sfx.sceneId && typeof sfx.sceneOffset === 'number'
+              ? {
+                  ...sfx,
+                  startTime: Number(
+                    ((starts.get(sfx.sceneId) ?? 0) + sfx.sceneOffset).toFixed(3),
+                  ),
+                }
+              : sfx,
+          ),
+          voiceoverClips: prev.voiceoverClips.map((c) =>
+            c.id === clipId
+              ? {
+                  ...c,
+                  assetId: origAssetId ?? c.assetId,
+                  staticSrc: origStatic,
+                  waveformPeaks: origPeaks ?? c.waveformPeaks,
+                  sourceDuration: origDur,
+                  trimStart: 0,
+                  trimEnd: 0,
+                  enhancementEnabled: false,
+                  previewMode: 'original',
+                  segmentMap: undefined,
+                }
+              : c,
+          ),
+        };
+      });
+    },
+    [commitProject, video.scenes],
+  );
+
   return {
     project,
     assets,
@@ -657,10 +1083,19 @@ export function useAudioTimeline(video: VideoDefinition) {
     undo,
     redo,
     updateTrackSettings,
+    updateMasterSettings,
+    updateDuckingSettings,
+    toggleTrackSolo,
+    resetTrackLevel,
+    resetAllAudioLevels,
     addVoiceoverClip,
     replaceVoiceoverClipAudio,
     updateVoiceoverClip,
     deleteVoiceoverClip,
+    analyzeVoiceClip,
+    applyVoiceEnhancement,
+    setVoicePreviewMode,
+    resetVoiceEnhancementToOriginal,
     addSfxClip,
     updateSfxClip,
     deleteSfxClip,

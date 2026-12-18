@@ -3,11 +3,15 @@ import { Player, type PlayerRef } from '@remotion/player';
 import { Expand, Maximize2, Minimize2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { VideoComposition } from '../../remotion/VideoComposition';
-import type { ResolvedCompositionAudioClip } from '../../types/audio';
+import type {
+  ResolvedCompositionAudioClip,
+  VoiceoverSegmentMapEntry,
+} from '../../types/audio';
 import type {
   AspectRatioSpec,
   BackgroundSettings,
   CanvasTheme,
+  CaptionSettings,
   PlaybackSpeed,
   VideoOptionValue,
   VideoSceneDefinition,
@@ -33,8 +37,12 @@ export interface PreviewCanvasProps {
   sceneDurations: Record<string, number>;
   audioClips: ResolvedCompositionAudioClip[];
   muteAudio: boolean;
+  limiterEnabled?: boolean;
+  captionSettings?: CaptionSettings;
+  voiceSegmentMap?: VoiceoverSegmentMapEntry[];
   isRecordingMode: boolean;
   countdownValue: number | null;
+  isCompactViewport?: boolean;
   setPlayerRef: (instance: PlayerRef | null) => void;
 }
 
@@ -55,8 +63,12 @@ export function PreviewCanvas({
   sceneDurations,
   audioClips,
   muteAudio,
+  limiterEnabled = true,
+  captionSettings,
+  voiceSegmentMap,
   isRecordingMode,
   countdownValue,
+  isCompactViewport = false,
   setPlayerRef,
 }: PreviewCanvasProps) {
   const stageRef = useRef<HTMLElement | null>(null);
@@ -103,9 +115,9 @@ export function PreviewCanvas({
     }
   }, []);
 
-  const padding = isRecordingMode ? 0 : 28;
-  const availWidth = Math.max(120, bounds.width - padding * 2);
-  const availHeight = Math.max(120, bounds.height - padding * 2);
+  const padding = isRecordingMode ? 0 : isCompactViewport ? 10 : 22;
+  const availWidth = Math.max(80, bounds.width - padding * 2);
+  const availHeight = Math.max(80, bounds.height - padding * 2);
   const fitScale = Math.min(
     availWidth / aspectRatio.width,
     availHeight / aspectRatio.height,
@@ -121,6 +133,9 @@ export function PreviewCanvas({
       options: videoOptions,
       audioClips,
       muteAudio,
+      limiterEnabled,
+      captionSettings,
+      voiceSegmentMap,
     }),
     [
       videoId,
@@ -130,6 +145,9 @@ export function PreviewCanvas({
       videoOptions,
       audioClips,
       muteAudio,
+      limiterEnabled,
+      captionSettings,
+      voiceSegmentMap,
     ],
   );
 
@@ -158,14 +176,18 @@ export function PreviewCanvas({
             <span className="studio-stage-mono">
               {aspectRatio.width}×{aspectRatio.height}
             </span>
-            <span className="studio-stage-divider" />
-            <span className="studio-stage-mono">
-              {Math.round(activeScale * 100)}%
-            </span>
-            <span className="studio-stage-divider" />
-            <span>
-              {sceneIndex + 1}/{totalScenes} · {scene.title}
-            </span>
+            {!isCompactViewport && (
+              <>
+                <span className="studio-stage-divider" />
+                <span className="studio-stage-mono">
+                  {Math.round(activeScale * 100)}%
+                </span>
+                <span className="studio-stage-divider" />
+                <span className="studio-stage-scene-label">
+                  {sceneIndex + 1}/{totalScenes} · {scene.title}
+                </span>
+              </>
+            )}
           </div>
 
           <div className="studio-stage-controls">

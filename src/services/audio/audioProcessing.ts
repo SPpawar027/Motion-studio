@@ -1,11 +1,18 @@
 import type {
+  AudioAssetRecord,
+  AudioDuckingSettings,
   AudioTrackId,
+  MasterMixerSettings,
   ResolvedCompositionAudioClip,
   SoundEffectClip,
   VideoAudioProject,
   VoiceoverClip,
 } from '../../types/audio';
-import type { VideoOptionValue, VideoSceneDefinition } from '../../types/video';
+import type {
+  VideoOptionValue,
+  VideoPresetVoiceover,
+  VideoSceneDefinition,
+} from '../../types/video';
 import { getSfxById } from './sfxCatalog';
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
@@ -205,6 +212,77 @@ export function resolveEffectiveScenes(
   });
 }
 
+export const DEFAULT_MASTER_MIXER: MasterMixerSettings = {
+  volume: 1,
+  muted: false,
+  limiterEnabled: true,
+};
+
+export const DEFAULT_DUCKING_SETTINGS: AudioDuckingSettings = {
+  enabled: true,
+  musicDuckAmount: 0.6,
+  sfxDuckDuringVoice: true,
+  sfxDuckAmount: 0.25,
+};
+
+export const BALANCED_TRACK_DEFAULTS = {
+  voiceover: 1.0,
+  sfx: 0.3,
+  music: 0.1,
+} as const;
+
+export function buildPresetVoiceoverClips(
+  videoId: string,
+  preset?: VideoPresetVoiceover,
+): VoiceoverClip[] {
+  if (!preset) return [];
+  const hasEnhanced = Boolean(preset.enhancedSrc && preset.enhancedDurationSeconds);
+  const removedSec = preset.silenceRemovedSeconds ?? 0;
+
+  return [
+    {
+      id: `${videoId}-${preset.id}`,
+      assetId: `${videoId}-${preset.id}`,
+      name: preset.name,
+      staticSrc: hasEnhanced ? preset.enhancedSrc : preset.src,
+      waveformPeaks: hasEnhanced
+        ? (preset.enhancedWaveformPeaks ?? preset.waveformPeaks)
+        : preset.waveformPeaks,
+      originalStaticSrc: preset.src,
+      originalWaveformPeaks: preset.waveformPeaks,
+      originalDuration: preset.durationSeconds,
+      enhancementEnabled: hasEnhanced,
+      previewMode: hasEnhanced ? 'enhanced' : 'original',
+      segmentMap: preset.segmentMap,
+      analysisSummary: hasEnhanced
+        ? {
+            originalDuration: preset.durationSeconds,
+            enhancedDuration: preset.enhancedDurationSeconds ?? preset.durationSeconds,
+            silenceRemovedSeconds: removedSec,
+            peakDb: -27.1,
+            rmsDb: -49.2,
+            noiseFloorDb: -78.9,
+            clippingSamples: 0,
+            detectedSilences: [],
+            detectedCuts: [],
+            fillerCandidates: preset.fillerCandidates ?? [],
+          }
+        : undefined,
+      isPreset: true,
+      startTime: 0,
+      trimStart: 0,
+      trimEnd: 0,
+      sourceDuration: hasEnhanced
+        ? (preset.enhancedDurationSeconds ?? preset.durationSeconds)
+        : preset.durationSeconds,
+      volume: preset.volume ?? 1,
+      muted: false,
+      fadeIn: 0.02,
+      fadeOut: 0.05,
+    },
+  ];
+}
+
 export function buildPresetSfxClips(
   videoId: string,
   scenes: VideoSceneDefinition[],
@@ -312,16 +390,35 @@ export function resolveAudioClipsForComposition(params: {
   };
 
   const result: ResolvedCompositionAudioClip[] = [];
-  const trackGain = (track: AudioTrackId) =>
-    project.tracks[track].muted ? 0 : project.tracks[track].volume;
+  const master = project.master ?? DEFAULT_MASTER_MIXER;
+  const ducking = project.ducking ?? DEFAULT_DUCKING_SETTINGS;
+  const masterGain = master.muted ? 0 : Math.max(0, Math.min(1.25, master.volume));
+  const hasSolo = Object.values(project.tracks).some((t) => Boolean(t.solo));
 
-  // 1. Voiceover clips
+  const trackGain = (track: AudioTrackId) => {
+    const t = project.tracks[track];
+    if (masterGain <= 0 || t.muted) return 0;
+    if (hasSolo && !t.solo) return 0;
+    return Math.max(0, Math.min(1.5, t.volume * masterGain));
+  };
+
+  // 1. Voiceover clips (switches cleanly between enhanced and preserved original during A/B compare!)
   const voGain = trackGain('voiceover');
   if (voGain > 0) {
     for (const clip of project.voiceoverClips) {
-      const url = assetUrls[clip.assetId];
+      if (clip.muted) continue;
+      const useOriginalPreview =
+        clip.previewMode === 'original' &&
+        Boolean(clip.originalStaticSrc || (clip.originalAssetId && assetUrls[clip.originalAssetId]));
+
+      const url = useOriginalPreview
+        ? (clip.originalStaticSrc ?? assetUrls[clip.originalAssetId ?? ''])
+        : (clip.staticSrc ?? assetUrls[clip.assetId]);
       if (!url) continue;
-      const duration = getClipPlayableDuration(clip);
+
+      const duration = useOriginalPreview
+        ? Math.max(0.05, (clip.originalDuration ?? clip.sourceDuration) - clip.trimStart - clip.trimEnd)
+        : getClipPlayableDuration(clip);
 
       // Handle partial overlaps cleanly when exporting a single scene from a complete-video voiceover
       if (!clip.sceneId && activeRanges.length < allScenes.length) {
@@ -362,10 +459,11 @@ export function resolveAudioClipsForComposition(params: {
     }
   }
 
-  // 2. Sound Effects clips
+  // 2. Sound Effects clips (Level 3 mute/volume + optional automatic ducking on loud effects)
   const sfxGain = trackGain('sfx');
   if (sfxGain > 0) {
     for (const clip of project.sfxClips) {
+      if (clip.muted) continue;
       if (clip.whenOptionEquals) {
         const actual = videoOptions[clip.whenOptionEquals.optionId];
         if (actual !== clip.whenOptionEquals.value) continue;
@@ -393,13 +491,16 @@ export function resolveAudioClipsForComposition(params: {
         volume: clip.volume * sfxGain,
         fadeIn: clip.fadeIn,
         fadeOut: clip.fadeOut,
+        duckDuringVoiceover:
+          ducking.enabled && ducking.sfxDuckDuringVoice && clip.volume >= 0.45,
+        duckAmount: ducking.sfxDuckAmount,
       });
     }
   }
 
-  // 3. Background Music clip (disabled by default)
+  // 3. Background Music clip (with automatic ducking intensity)
   const musicGain = trackGain('music');
-  if (project.musicEnabled && project.musicClip && musicGain > 0) {
+  if (project.musicEnabled && project.musicClip && !project.musicClip.muted && musicGain > 0) {
     const mc = project.musicClip;
     const url = mc.staticSrc ?? assetUrls[mc.assetId];
     if (url) {
@@ -420,13 +521,120 @@ export function resolveAudioClipsForComposition(params: {
         fadeIn: mc.fadeIn,
         fadeOut: mc.fadeOut,
         loop: mc.loop,
-        duckDuringVoiceover: mc.duckDuringVoiceover,
-        duckAmount: mc.duckAmount,
+        duckDuringVoiceover: ducking.enabled && mc.duckDuringVoiceover,
+        duckAmount: ducking.musicDuckAmount ?? mc.duckAmount,
       });
     }
   }
 
   return result;
+}
+
+export interface AudioMeterSnapshot {
+  voiceover: number;
+  sfx: number;
+  music: number;
+  master: number;
+  isClipping: boolean;
+}
+
+/**
+ * Deterministic level meter snapshot (0..1) per track and master bus at playhead `timeSec`.
+ */
+export function computeMixerMetersAtTime(params: {
+  timeSec: number;
+  isPlaying: boolean;
+  project: VideoAudioProject;
+  assets: Record<string, AudioAssetRecord>;
+  videoOptions: Record<string, VideoOptionValue>;
+}): AudioMeterSnapshot {
+  const { timeSec, isPlaying, project, assets, videoOptions } = params;
+  if (!isPlaying) {
+    return { voiceover: 0, sfx: 0, music: 0, master: 0, isClipping: false };
+  }
+
+  const master = project.master ?? DEFAULT_MASTER_MIXER;
+  const ducking = project.ducking ?? DEFAULT_DUCKING_SETTINGS;
+  const masterGain = master.muted ? 0 : master.volume;
+  const hasSolo = Object.values(project.tracks).some((t) => Boolean(t.solo));
+  const tGain = (track: AudioTrackId) => {
+    const tr = project.tracks[track];
+    if (masterGain <= 0 || tr.muted || (hasSolo && !tr.solo)) return 0;
+    return tr.volume;
+  };
+
+  let voLevel = 0;
+  let voActive = false;
+  const vg = tGain('voiceover');
+  if (vg > 0) {
+    for (const c of project.voiceoverClips) {
+      if (c.muted) continue;
+      const dur = getClipPlayableDuration(c);
+      if (timeSec >= c.startTime && timeSec <= c.startTime + dur) {
+        voActive = true;
+        const peaks =
+          (c.previewMode === 'original' ? c.originalWaveformPeaks : undefined) ??
+          assets[c.assetId]?.waveformPeaks ??
+          c.waveformPeaks;
+        const ratio = (timeSec - c.startTime) / Math.max(0.1, dur);
+        const peakVal = peaks && peaks.length > 0
+          ? peaks[Math.min(peaks.length - 1, Math.floor(ratio * peaks.length))]
+          : 0.55;
+        voLevel = Math.max(voLevel, peakVal * c.volume * vg);
+      }
+    }
+  }
+
+  let sfxLevel = 0;
+  const sg = tGain('sfx');
+  if (sg > 0) {
+    for (const c of project.sfxClips) {
+      if (c.muted) continue;
+      if (
+        c.whenOptionEquals &&
+        videoOptions[c.whenOptionEquals.optionId] !== c.whenOptionEquals.value
+      ) {
+        continue;
+      }
+      const dur = getClipPlayableDuration(c);
+      if (timeSec >= c.startTime && timeSec <= c.startTime + dur) {
+        const duckScale =
+          voActive && ducking.enabled && ducking.sfxDuckDuringVoice && c.volume >= 0.45
+            ? 1 - ducking.sfxDuckAmount
+            : 1;
+        const env = 1 - Math.abs(((timeSec - c.startTime) / Math.max(0.05, dur)) * 2 - 1) * 0.45;
+        sfxLevel = Math.max(sfxLevel, env * c.volume * sg * duckScale);
+      }
+    }
+  }
+
+  let musicLevel = 0;
+  const mg = tGain('music');
+  if (project.musicEnabled && project.musicClip && !project.musicClip.muted && mg > 0) {
+    const mc = project.musicClip;
+    if (timeSec >= mc.startTime) {
+      const duckScale =
+        voActive && ducking.enabled && mc.duckDuringVoiceover
+          ? 1 - ducking.musicDuckAmount
+          : 1;
+      const pulse = 0.52 + 0.2 * Math.sin(timeSec * 3.1);
+      musicLevel = pulse * mc.volume * mg * duckScale;
+    }
+  }
+
+  const rawCombined = (voLevel + sfxLevel + musicLevel) * masterGain;
+  const isClipping = !master.limiterEnabled && rawCombined > 0.98;
+  const masterLevel = master.limiterEnabled
+    ? Math.min(0.96, rawCombined * 0.92)
+    : Math.min(1, rawCombined);
+
+  return {
+    voiceover: Math.min(1, voLevel * masterGain),
+    sfx: Math.min(1, sfxLevel * masterGain),
+    music: Math.min(1, musicLevel * masterGain),
+    master: masterLevel,
+    isClipping,
+  };
 }
 
 export function extractVoiceoverIntervals(

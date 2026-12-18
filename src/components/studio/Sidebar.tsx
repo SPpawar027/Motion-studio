@@ -12,6 +12,8 @@ export interface SidebarProps {
   activeSceneIndex: number;
   isPlaying: boolean;
   isCollapsed: boolean;
+  layoutMode?: 'panel' | 'drawer';
+  widthPx?: number;
   searchInputRef?: RefObject<HTMLInputElement | null>;
   onToggleCollapse: () => void;
   onSelectVideo: (videoId: string) => void;
@@ -26,6 +28,8 @@ export function Sidebar({
   activeSceneIndex,
   isPlaying,
   isCollapsed,
+  layoutMode = 'panel',
+  widthPx = 276,
   searchInputRef,
   onToggleCollapse,
   onSelectVideo,
@@ -46,24 +50,40 @@ export function Sidebar({
     });
   }, [videos, query]);
 
+  const isDrawer = layoutMode === 'drawer';
+
   return (
     <aside
-      className={`studio-sidebar ${isCollapsed ? 'is-collapsed' : ''}`}
-      aria-hidden={isCollapsed}
+      className={`studio-sidebar ${isDrawer ? 'is-drawer' : ''} ${
+        !isDrawer && isCollapsed ? 'is-collapsed' : ''
+      }`}
+      style={
+        isDrawer
+          ? undefined
+          : { width: isCollapsed ? 0 : widthPx }
+      }
+      aria-hidden={!isDrawer && isCollapsed}
     >
-      <div className="studio-sidebar-inner">
+      <div
+        className="studio-sidebar-inner"
+        style={isDrawer ? undefined : { width: widthPx }}
+      >
         {/* Header & Search */}
         <div className="studio-sidebar-head">
           <div className="studio-panel-title-row">
             <span className="studio-panel-title">Video Library</span>
-            <Tooltip label="Collapse Sidebar" placement="bottom">
+            <Tooltip
+              label={isDrawer ? 'Close Library' : 'Collapse Sidebar'}
+              placement="bottom"
+            >
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Collapse Sidebar"
+                className={isDrawer ? 'touch-icon-btn' : undefined}
+                aria-label={isDrawer ? 'Close Library' : 'Collapse Sidebar'}
                 onClick={onToggleCollapse}
               >
-                <PanelLeftClose size={15} />
+                {isDrawer ? <X size={17} /> : <PanelLeftClose size={15} />}
               </Button>
             </Tooltip>
           </div>
