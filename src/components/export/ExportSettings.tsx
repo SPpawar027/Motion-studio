@@ -250,6 +250,32 @@ export function ExportSettings({
         )}
       </div>
 
+      {/* PNG Sample Count selector */}
+      {config.format === 'png-sequence' && (
+        <div className="export-group">
+          <div className="export-group-label">
+            <span>Frame Count (ZIP)</span>
+            <span className="export-group-hint">Evenly spaced snapshots</span>
+          </div>
+          <SegmentedControl<string>
+            ariaLabel="PNG frame count"
+            value={String(config.pngSampleCount ?? 20)}
+            disabled={disabled}
+            options={[
+              { value: '10', label: '10' },
+              { value: '20', label: '20' },
+              { value: '30', label: '30' },
+              { value: 'all', label: 'All' },
+            ]}
+            onChange={(val) =>
+              onUpdateConfig({
+                pngSampleCount: val === 'all' ? 'all' : (Number(val) as 10 | 20 | 30),
+              })
+            }
+          />
+        </div>
+      )}
+
       {/* Encoding Quality & Compression */}
       {config.format !== 'png-sequence' && (
         <div className="export-group">

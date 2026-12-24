@@ -115,12 +115,46 @@ export const SOUND_EFFECTS_LIBRARY: SoundEffectDefinition[] = [
   },
 ];
 
-export const BUILTIN_MUSIC_TRACK = {
-  id: 'builtin-ambient-tech',
-  name: 'Ambient Tech Loop (Built-in)',
-  src: '/audio/music/ambient-tech-loop.wav',
-  durationSeconds: 8.0,
-};
+export interface BuiltinMusicTrack {
+  id: string;
+  name: string;
+  mood: string;
+  src: string;
+  durationSeconds: number;
+}
+
+export const BUILTIN_MUSIC_LIBRARY: BuiltinMusicTrack[] = [
+  {
+    id: 'builtin-tech-pulse',
+    name: 'Tech Pulse',
+    mood: 'Modern explainer',
+    src: '/audio/music/tech-pulse-loop.wav',
+    durationSeconds: 12.0,
+  },
+  {
+    id: 'builtin-lofi-focus',
+    name: 'Lo-Fi Focus',
+    mood: 'Calm & minimal',
+    src: '/audio/music/lofi-focus-loop.wav',
+    durationSeconds: 12.0,
+  },
+  {
+    id: 'builtin-soft-piano',
+    name: 'Soft Piano',
+    mood: 'Emotional story',
+    src: '/audio/music/soft-piano-loop.wav',
+    durationSeconds: 16.0,
+  },
+  {
+    id: 'builtin-ambient-tech',
+    name: 'Ambient Tech Loop',
+    mood: 'Subtle pad',
+    src: '/audio/music/ambient-tech-loop.wav',
+    durationSeconds: 8.0,
+  },
+];
+
+export const BUILTIN_MUSIC_TRACK = BUILTIN_MUSIC_LIBRARY[0];
 
 export function getSfxById(id: string): SoundEffectDefinition | undefined {
   return SOUND_EFFECTS_LIBRARY.find((item) => item.id === id);

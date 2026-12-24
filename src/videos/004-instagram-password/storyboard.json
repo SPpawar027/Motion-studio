@@ -1,0 +1,106 @@
+{
+  "videoId": "004-instagram-password",
+  "sourceFile": "assets/original.mp4",
+  "sourceResolution": "2160x3840",
+  "sourceFps": 30,
+  "durationSeconds": 75.93,
+  "referenceFrameDir": "references/storyboard/",
+  "beats": [
+    {
+      "id": "beat-01-hook",
+      "start": 0.0,
+      "end": 2.38,
+      "referenceFrame": "frame-1s.jpg",
+      "dialogue": "Kya Instagram ka developer tumhara password dekh sakta hai?",
+      "compositionMode": "full-screen-speaker-with-floating-title",
+      "visualExplanation": "Punchy hook question floating cleanly in upper negative wall space above head.",
+      "characterAction": "Real speaker direct-to-camera hook with subtle push-in (1.0x -> 1.04x).",
+      "reusedComponents": ["CaptionsOverlay", "motionSpringEntrance"],
+      "sfx": ["pop"]
+    },
+    {
+      "id": "beat-02-signup",
+      "start": 2.38,
+      "end": 11.14,
+      "referenceFrame": "frame-8s.jpg",
+      "dialogue": "Jab tum Instagram par account kholte ho, email & password daalte ho, data server tak jaata hai.",
+      "compositionMode": "floating-overlay-upper-wall",
+      "visualExplanation": "Instagram-inspired mobile signup card floating above head typing email/password -> animated packet flies to API server pill.",
+      "characterAction": "Phone typing animation + click pulse + traveling data packet.",
+      "reusedComponents": ["Phone", "Server", "AnimatedArrow"],
+      "sfx": ["keyboard-typing", "mouse-click", "whoosh"]
+    },
+    {
+      "id": "beat-03-developer-question",
+      "start": 11.14,
+      "end": 18.94,
+      "referenceFrame": "frame-18s.jpg",
+      "dialogue": "To kya Instagram par kaam karne wale developer tumhara password dekh sakte hain? Well, it depends on how it is built.",
+      "compositionMode": "floating-overlay-upper-wall",
+      "visualExplanation": "Animated Developer at laptop desk peeks curiously toward a glowing database icon; 'It depends...' pill reveals at 16.5s.",
+      "characterAction": "Seated developer typing, glancing curiously upward.",
+      "reusedComponents": ["Character", "Database"],
+      "sfx": ["reveal"]
+    },
+    {
+      "id": "beat-04-insecure-db",
+      "start": 18.94,
+      "end": 27.18,
+      "referenceFrame": "frame-28s.jpg",
+      "dialogue": "Agar koi application password ko directly database mein store kar leti hai, to database access wala person dekh sakta hai.",
+      "compositionMode": "dynamic-split-60-40",
+      "visualExplanation": "Hypothetical insecure app flow (labeled clearly as Insecure Example, NOT Instagram) saving plaintext Hello@123 inside red-outlined database.",
+      "characterAction": "Developer peeks & spots readable password.",
+      "reusedComponents": ["PlainTextScene", "Database", "Server", "Character"],
+      "sfx": ["data-transfer", "error"]
+    },
+    {
+      "id": "beat-05-hashing",
+      "start": 27.18,
+      "end": 40.78,
+      "referenceFrame": "frame-38s.jpg",
+      "dialogue": "Secure application mein password ko unreadable format mein convert karke store kiya jaata hai (hashing). Directly read nahi kar sakte.",
+      "compositionMode": "full-screen-animation-or-70-30",
+      "visualExplanation": "Password enters one-way hashing engine -> transforms into salted hash string -> locked inside database. Shows one-way arrow (no reverse).",
+      "characterAction": "Progressive hash transformation + lock snap.",
+      "reusedComponents": ["HashingScene", "Server", "Database"],
+      "sfx": ["hashing-process", "lock", "reveal"]
+    },
+    {
+      "id": "beat-06-login-verify",
+      "start": 40.78,
+      "end": 58.3,
+      "referenceFrame": "frame-48s.jpg",
+      "dialogue": "Agar original password store nahi hua to login kaise verify hota hai? Server entered password ko hash karke stored hash se compare karta hai.",
+      "compositionMode": "dynamic-split-65-35",
+      "visualExplanation": "Side-by-side hash verification: entered password -> hash -> exact match check against stored hash -> Login Verified.",
+      "characterAction": "User enters password; server compares hashes without decrypting.",
+      "reusedComponents": ["LoginScene", "Phone", "Server", "Database"],
+      "sfx": ["keyboard-typing", "hashing-process", "success"]
+    },
+    {
+      "id": "beat-07-password-reset",
+      "start": 58.3,
+      "end": 71.26,
+      "referenceFrame": "frame-58s.jpg",
+      "dialogue": "Notice kiya hai? Password bhool jaane par Instagram old password dikhane ke bajay reset option deta hai.",
+      "compositionMode": "floating-overlay-upper-wall",
+      "visualExplanation": "Forgot Password? card shows crossed-out 'Show Old Password' vs active purple 'Create New Password' button floating above head.",
+      "characterAction": "Real speaker visible delivering aha moment + clean UI card above.",
+      "reusedComponents": ["Phone", "motionScaleReveal"],
+      "sfx": ["pop", "transition"]
+    },
+    {
+      "id": "beat-08-outro",
+      "start": 71.26,
+      "end": 75.93,
+      "referenceFrame": "frame-70s.jpg",
+      "dialogue": "Aise hi technology ke peeche kya chal raha hai jaanne ke liye follow kar sakte ho.",
+      "compositionMode": "full-screen-speaker-with-cta",
+      "visualExplanation": "Clean minimal Follow CTA pill above head, subtle fade-out.",
+      "characterAction": "Real speaker direct-to-camera sign-off.",
+      "reusedComponents": ["motionSlideUp"],
+      "sfx": ["pop"]
+    }
+  ]
+}

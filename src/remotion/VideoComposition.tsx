@@ -185,6 +185,7 @@ export function VideoComposition({
                   aspectRatio={aspectSpec}
                   theme={theme}
                   options={options}
+                  muteAudio={muteAudio}
                 />
                 {captionSettings?.enabled && sceneCaptions.length > 0 && (
                   <CaptionsOverlay

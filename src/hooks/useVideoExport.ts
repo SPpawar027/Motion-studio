@@ -77,6 +77,7 @@ export function useVideoExport({
     quality: 'high',
     includeAudio: true,
     includeCaptions: captionSettings.enabled,
+    pngSampleCount: 20,
   }));
 
   const capabilityKey = `${config.aspectRatio}|${config.resolution}|${config.backgroundMode}|${config.quality}|${config.includeAudio}`;

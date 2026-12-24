@@ -248,16 +248,48 @@ export function SettingsPanel({
             >
               <div className="studio-field-label">{opt.label}</div>
               {opt.type === 'select' && opt.choices && (
-                <SegmentedControl<string>
-                  ariaLabel={opt.label}
-                  value={String(value)}
-                  accentActive
-                  options={opt.choices.map((c) => ({
-                    value: c.value,
-                    label: c.value === 'success' ? 'Correct' : 'Wrong',
-                  }))}
-                  onChange={(nextVal) => onVideoOptionChange(opt.id, nextVal)}
-                />
+                opt.choices.length <= 3 ? (
+                  <SegmentedControl<string>
+                    ariaLabel={opt.label}
+                    value={String(value)}
+                    accentActive
+                    options={opt.choices.map((c) => ({
+                      value: c.value,
+                      label:
+                        c.value === 'success'
+                          ? 'Correct'
+                          : c.value === 'failure'
+                            ? 'Wrong'
+                            : c.label,
+                    }))}
+                    onChange={(nextVal) => onVideoOptionChange(opt.id, nextVal)}
+                  />
+                ) : (
+                  <select
+                    aria-label={opt.label}
+                    value={String(value)}
+                    onChange={(e) => onVideoOptionChange(opt.id, e.target.value)}
+                    style={{
+                      width: '100%',
+                      height: 'auto',
+                      minHeight: 36,
+                      lineHeight: 1.4,
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: '1px solid var(--border)',
+                      background: 'var(--bg-secondary)',
+                      color: 'var(--text-primary)',
+                      fontSize: 12.5,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {opt.choices.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                )
               )}
               {opt.type === 'toggle' && (
                 <div className="studio-field-row">

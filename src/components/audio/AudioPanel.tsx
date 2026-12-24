@@ -3,11 +3,14 @@ import {
   Layers,
   Mic,
   Music,
+  Play,
   RefreshCw,
   Sliders,
   Sparkles,
+  Square,
   Trash2,
 } from 'lucide-react';
+import { BUILTIN_MUSIC_LIBRARY } from '../../services/audio/sfxCatalog';
 import type { SelectedAudioClipRef } from '../../hooks/useAudioTimeline';
 import type { RecordedTake, RecordingScope, RecordingStatus } from '../../hooks/useVoiceRecorder';
 import {
@@ -105,7 +108,7 @@ export interface AudioPanelProps {
   onDeleteSfx: (clipId: string) => void;
   onResetPresets: () => void;
   onUploadMusic: (file: File) => Promise<void>;
-  onEnableBuiltinMusic: () => void;
+  onEnableBuiltinMusic: (trackId?: string) => void;
   onUpdateMusic: (patch: Partial<BackgroundMusicClip>) => void;
   onToggleMusicEnabled: (enabled: boolean) => void;
   onDeleteMusic: () => void;
@@ -523,16 +526,69 @@ export function AudioPanel({
           onUploadFile={onUploadMusic}
         />
 
-        {!project.musicClip && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onEnableBuiltinMusic}
-            style={{ width: '100%' }}
-          >
-            Load Built-in Ambient Loop
-          </Button>
-        )}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+          <span className="studio-field-label" style={{ fontSize: 11.5 }}>
+            Built-in Music Tracks (loops &amp; exports with video)
+          </span>
+          {BUILTIN_MUSIC_LIBRARY.map((track) => {
+            const isSelected = project.musicClip?.assetId === track.id;
+            const isPrev = playingPreviewId === `bgm-${track.id}`;
+            return (
+              <div
+                key={track.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '7px 9px',
+                  borderRadius: 8,
+                  border: isSelected
+                    ? '1px solid var(--accent)'
+                    : '1px solid var(--border)',
+                  background: isSelected
+                    ? 'rgba(139,92,246,0.08)'
+                    : 'var(--bg-secondary)',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => onTogglePreview(`bgm-${track.id}`, track.src)}
+                  aria-label={`${isPrev ? 'Stop' : 'Preview'} ${track.name}`}
+                  className="mixer-clip-mini-btn"
+                  style={{ flexShrink: 0 }}
+                >
+                  {isPrev ? <Square size={10} /> : <Play size={10} />}
+                </button>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: 'var(--text-primary)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {track.name}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+                    {track.mood} · {track.durationSeconds}s loop
+                  </div>
+                </div>
+                <Button
+                  variant={isSelected ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={() => onEnableBuiltinMusic(track.id)}
+                  style={{ padding: '4px 10px', fontSize: 11 }}
+                >
+                  {isSelected ? 'Active' : 'Use'}
+                </Button>
+              </div>
+            );
+          })}
+        </div>
 
         {project.musicClip && (
           <div className="audio-clip-inspector">

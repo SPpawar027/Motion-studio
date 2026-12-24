@@ -83,7 +83,9 @@ export function computeExportMetrics(
       ? 'mp4'
       : config.format === 'png-sequence'
         ? 'png-sequence.zip'
-        : 'webm';
+        : config.format === 'scene-clips-zip'
+          ? 'clips.zip'
+          : 'webm';
 
   const filename = `${video.id}_${scopeSlug}_${width}x${height}_${config.fps}fps_${bgSlug}.${ext}`;
 

@@ -22,7 +22,11 @@ import {
   saveAudioAsset,
   saveVideoAudioProject,
 } from '../services/audio/audioStorage';
-import { BUILTIN_MUSIC_TRACK, getSfxById } from '../services/audio/sfxCatalog';
+import {
+  BUILTIN_MUSIC_LIBRARY,
+  BUILTIN_MUSIC_TRACK,
+  getSfxById,
+} from '../services/audio/sfxCatalog';
 import type {
   AudioAssetRecord,
   AudioDuckingSettings,
@@ -678,23 +682,27 @@ export function useAudioTimeline(video: VideoDefinition) {
     [cleanupUnusedAsset, commitProject, registerBlobAsset],
   );
 
-  const enableBuiltinMusic = useCallback(() => {
-    const clip: BackgroundMusicClip = {
-      id: `music-${crypto.randomUUID()}`,
-      assetId: BUILTIN_MUSIC_TRACK.id,
-      staticSrc: BUILTIN_MUSIC_TRACK.src,
-      name: BUILTIN_MUSIC_TRACK.name,
-      startTime: 0,
-      trimStart: 0,
-      trimEnd: 0,
-      sourceDuration: BUILTIN_MUSIC_TRACK.durationSeconds,
-      volume: 0.35,
-      loop: true,
-      fadeIn: 0.6,
-      fadeOut: 1.0,
-      duckDuringVoiceover: true,
-      duckAmount: 0.55,
-    };
+  const enableBuiltinMusic = useCallback(
+    (trackId?: string) => {
+      const selected =
+        BUILTIN_MUSIC_LIBRARY.find((t) => t.id === trackId) ??
+        BUILTIN_MUSIC_TRACK;
+      const clip: BackgroundMusicClip = {
+        id: `music-${crypto.randomUUID()}`,
+        assetId: selected.id,
+        staticSrc: selected.src,
+        name: selected.name,
+        startTime: 0,
+        trimStart: 0,
+        trimEnd: 0,
+        sourceDuration: selected.durationSeconds,
+        volume: 0.35,
+        loop: true,
+        fadeIn: 0.6,
+        fadeOut: 1.0,
+        duckDuringVoiceover: true,
+        duckAmount: 0.55,
+      };
 
     commitProject((prev) => ({
       ...prev,

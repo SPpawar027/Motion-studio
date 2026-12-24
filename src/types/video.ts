@@ -83,6 +83,8 @@ export interface SceneRenderProps {
   theme: CanvasTheme;
   /** Video-specific option values configured in SettingsPanel. */
   options: Record<string, VideoOptionValue>;
+  /** True when audio is intentionally muted during export or preview. */
+  muteAudio?: boolean;
 }
 
 export interface VideoSceneDefinition {
@@ -147,12 +149,17 @@ export interface VideoPresetVoiceover {
   segmentMap?: VoiceoverSegmentMapEntry[];
 }
 
+export type ProjectType = 'explainer' | 'storytelling';
+
 export interface VideoDefinition {
   id: string;
   number: string;
   title: string;
   description: string;
   tags: string[];
+  projectType?: ProjectType;
+  /** Set true when the scene itself contains embedded audio inside a <Video> element. */
+  hasEmbeddedAudio?: boolean;
   scenes: VideoSceneDefinition[];
   options?: VideoOptionDefinition[];
   presetSfx?: VideoPresetSfxEvent[];

@@ -124,5 +124,25 @@ export async function detectValidExportFormats({
       supportsTransparency: true,
       supported: true,
     },
+    {
+      format: 'scene-clips-zip',
+      label: 'Scene Clips Pack (.zip)',
+      description: isTransparent
+        ? 'Renders each scene as a separate transparent WebM clip + manifest.json in one ZIP for CapCut.'
+        : 'Renders each scene as a separate MP4 clip + manifest.json in one ZIP for CapCut.',
+      containerLabel: 'ZIP / CLIPS',
+      codecs: isTransparent
+        ? webmCodecs.length > 0
+          ? webmCodecs
+          : ['vp9']
+        : ['h264'],
+      supportsTransparency: webmCodecs.length > 0,
+      supported: isTransparent ? webmCodecs.length > 0 : mp4H264.canRender,
+      reason: isTransparent
+        ? webmUnsupportedReason
+        : mp4H264.canRender
+          ? undefined
+          : mp4H264.issues[0]?.message ?? 'H.264 encoding is unsupported.',
+    },
   ];
 }

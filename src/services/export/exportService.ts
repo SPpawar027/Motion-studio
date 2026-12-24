@@ -133,7 +133,12 @@ export async function runVideoExport({
         })
       : [];
 
-  const shouldRenderAudio = resolvedAudioClips.length > 0;
+  const hasEmbeddedVideoAudio =
+    Boolean(video.hasEmbeddedAudio) || video.projectType === 'storytelling';
+  const shouldRenderAudio =
+    config.includeAudio &&
+    config.format !== 'png-sequence' &&
+    (resolvedAudioClips.length > 0 || hasEmbeddedVideoAudio);
   const muted = !shouldRenderAudio;
 
   onProgress({
@@ -148,7 +153,7 @@ export async function runVideoExport({
     downloadFilename: metrics.filename,
   });
 
-  if (config.format !== 'png-sequence') {
+  if (config.format !== 'png-sequence' && config.format !== 'scene-clips-zip') {
     const container = config.format === 'mp4' ? 'mp4' : 'webm';
     const support = await canRenderMediaOnWeb({
       container,
@@ -219,12 +224,185 @@ export async function runVideoExport({
     defaultProps: inputProps,
   };
 
+  if (config.format === 'scene-clips-zip') {
+    const zip = new JSZip();
+    const container = isTransparent ? 'webm' : 'mp4';
+    const codec = isTransparent ? config.videoCodec : 'h264';
+    const requestedAudioCodec = muted
+      ? null
+      : container === 'mp4'
+        ? 'aac'
+        : 'opus';
+    const clipSupport = await canRenderMediaOnWeb({
+      container,
+      videoCodec: codec,
+      audioCodec: requestedAudioCodec,
+      width: metrics.width,
+      height: metrics.height,
+      scale: 1,
+      transparent: isTransparent,
+      muted,
+      videoBitrate: config.quality,
+    });
+    if (!clipSupport.canRender) {
+      throw new Error(
+        clipSupport.issues.map((i) => i.message).join(' ') ||
+          `Unable to render ${container.toUpperCase()} scene clips.`,
+      );
+    }
+
+    const totalFramesAll = scenes.reduce(
+      (sum, s) => sum + Math.max(1, Math.round(s.duration * config.fps)),
+      0,
+    );
+    let completedFrames = 0;
+    const manifestClips: {
+      index: number;
+      id: string;
+      title: string;
+      filename: string;
+      durationSeconds: number;
+      frames: number;
+    }[] = [];
+
+    for (let idx = 0; idx < scenes.length; idx++) {
+      if (signal.aborted) {
+        throw new DOMException('Export cancelled', 'AbortError');
+      }
+      const sc = scenes[idx];
+      const scFrames = Math.max(1, Math.round(sc.duration * config.fps));
+      const clipName = `${String(idx + 1).padStart(2, '0')}_${sc.id}.${container}`;
+      const scAudioClips =
+        config.includeAudio
+          ? resolveAudioClipsForComposition({
+              project: audioProject,
+              assetUrls,
+              scenes: [sc],
+              allScenes,
+              videoOptions,
+            })
+          : [];
+      const scInputProps = {
+        ...inputProps,
+        sceneIds: [sc.id],
+        audioClips: scAudioClips,
+      };
+      const scComp = {
+        ...composition,
+        id: `${video.id}-${sc.id}-clip`,
+        durationInFrames: scFrames,
+        defaultProps: scInputProps,
+      };
+
+      const scResult = await renderMediaOnWeb({
+        composition: scComp,
+        inputProps: scInputProps,
+        container,
+        videoCodec: codec,
+        audioCodec: muted ? null : clipSupport.resolvedAudioCodec,
+        transparent: isTransparent,
+        muted,
+        videoBitrate: config.quality,
+        keyframeIntervalInSeconds:
+          resolvedBackground.mode === 'green' ? 1 : 2,
+        hardwareAcceleration: 'no-preference',
+        scale: 1,
+        signal,
+        allowHtmlInCanvas: false,
+        outputTarget: clipSupport.resolvedOutputTarget,
+        onProgress: (p) => {
+          const done = completedFrames + p.renderedFrames;
+          onProgress({
+            status: 'rendering',
+            renderedFrames: done,
+            encodedFrames: completedFrames + p.encodedFrames,
+            totalFrames: totalFramesAll,
+            progress: Math.min(0.92, done / Math.max(1, totalFramesAll)),
+            estimatedRemainingMs: p.renderEstimatedTime,
+            statusMessage: `Rendering clip ${idx + 1}/${scenes.length}: ${sc.title} (${p.renderedFrames}/${scFrames})...`,
+            errorMessage: null,
+            downloadFilename: metrics.filename,
+          });
+        },
+      });
+
+      const blob = await scResult.getBlob();
+      zip.file(clipName, blob);
+      manifestClips.push({
+        index: idx + 1,
+        id: sc.id,
+        title: sc.title,
+        filename: clipName,
+        durationSeconds: sc.duration,
+        frames: scFrames,
+      });
+      completedFrames += scFrames;
+    }
+
+    zip.file(
+      'manifest.json',
+      JSON.stringify(
+        {
+          videoId: video.id,
+          videoTitle: video.title,
+          resolution: `${metrics.width}x${metrics.height}`,
+          fps: config.fps,
+          background: resolvedBackground.mode,
+          container,
+          clips: manifestClips,
+        },
+        null,
+        2,
+      ),
+    );
+
+    onProgress({
+      status: 'encoding',
+      renderedFrames: totalFramesAll,
+      encodedFrames: totalFramesAll,
+      totalFrames: totalFramesAll,
+      progress: 0.95,
+      estimatedRemainingMs: null,
+      statusMessage: 'Packaging scene clips ZIP...',
+      errorMessage: null,
+      downloadFilename: metrics.filename,
+    });
+
+    const zipBlob = await zip.generateAsync({
+      type: 'blob',
+      compression: 'STORE',
+    });
+    triggerBlobDownload(zipBlob, metrics.filename);
+
+    onProgress({
+      status: 'completed',
+      renderedFrames: totalFramesAll,
+      encodedFrames: totalFramesAll,
+      totalFrames: totalFramesAll,
+      progress: 1,
+      estimatedRemainingMs: 0,
+      statusMessage: `Export complete: ${metrics.filename} (${scenes.length} clips)`,
+      errorMessage: null,
+      downloadFilename: metrics.filename,
+    });
+    return metrics.filename;
+  }
+
   if (config.format === 'png-sequence') {
     const zip = new JSZip();
     const batchSize = 10;
-    const totalFrames = metrics.frameCount;
-    const padWidth = Math.max(4, String(totalFrames).length);
+    const rawTotal = metrics.frameCount;
+    const sampleMode = config.pngSampleCount ?? 20;
+    const targetFrameList: number[] =
+      sampleMode === 'all' || sampleMode >= rawTotal
+        ? Array.from({ length: rawTotal }, (_, idx) => idx)
+        : Array.from({ length: sampleMode }, (_, idx) =>
+            Math.round((idx / Math.max(1, sampleMode - 1)) * (rawTotal - 1)),
+          );
+    const totalFrames = targetFrameList.length;
+    const padWidth = Math.max(3, String(totalFrames).length);
     const renderStart = performance.now();
+    let doneCount = 0;
 
     for (let start = 0; start < totalFrames; start += batchSize) {
       if (signal.aborted) {
@@ -232,10 +410,7 @@ export async function runVideoExport({
       }
 
       const end = Math.min(totalFrames, start + batchSize);
-      const batchFrames = Array.from(
-        { length: end - start },
-        (_, idx) => start + idx,
-      );
+      const batchFrames = targetFrameList.slice(start, end);
 
       const frameResults = await renderFramesOnWeb({
         composition,
@@ -258,27 +433,27 @@ export async function runVideoExport({
         canvas.width = 0;
         canvas.height = 0;
 
-        const fileLabel = `frame_${String(frameNumber + 1).padStart(
+        doneCount++;
+        const fileLabel = `frame_${String(doneCount).padStart(
           padWidth,
           '0',
-        )}.png`;
+        )}_t${(frameNumber / config.fps).toFixed(2)}s.png`;
         zip.file(fileLabel, pngBlob);
 
-        const doneFrames = frameNumber + 1;
         const elapsedMs = performance.now() - renderStart;
-        const msPerFrame = elapsedMs / Math.max(1, doneFrames);
+        const msPerFrame = elapsedMs / Math.max(1, doneCount);
         const remainingMs = Math.round(
-          (totalFrames - doneFrames) * msPerFrame,
+          (totalFrames - doneCount) * msPerFrame,
         );
 
         onProgress({
           status: 'rendering',
-          renderedFrames: doneFrames,
-          encodedFrames: doneFrames,
+          renderedFrames: doneCount,
+          encodedFrames: doneCount,
           totalFrames,
-          progress: (doneFrames / totalFrames) * 0.9,
+          progress: (doneCount / totalFrames) * 0.9,
           estimatedRemainingMs: remainingMs,
-          statusMessage: `Rendering PNG frame ${doneFrames} of ${totalFrames}...`,
+          statusMessage: `Rendering PNG frame ${doneCount} of ${totalFrames}...`,
           errorMessage: null,
           downloadFilename: metrics.filename,
         });

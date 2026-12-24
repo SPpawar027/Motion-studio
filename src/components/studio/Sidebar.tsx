@@ -137,7 +137,16 @@ export function Sidebar({
                   <div className="studio-video-row-meta">
                     <span className="mono">{Number(totalSeconds.toFixed(1))}s</span>
                     <span>·</span>
-                    <span>{scenesForVideo.length} scenes</span>
+                    <span>
+                      {scenesForVideo.length}{' '}
+                      {scenesForVideo.length === 1 ? 'scene' : 'scenes'}
+                    </span>
+                    <span>·</span>
+                    <span>
+                      {video.projectType === 'storytelling'
+                        ? 'Story'
+                        : 'Explainer'}
+                    </span>
                   </div>
                 </button>
               );

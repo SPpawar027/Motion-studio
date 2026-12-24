@@ -11,11 +11,17 @@ export type ExportBackgroundMode =
   | 'green'
   | 'custom';
 
-export type ExportFormatId = 'webm-alpha' | 'mp4' | 'png-sequence';
+export type ExportFormatId =
+  | 'webm-alpha'
+  | 'mp4'
+  | 'png-sequence'
+  | 'scene-clips-zip';
 
 export type ExportVideoCodec = 'vp9' | 'vp8' | 'h264';
 
 export type ExportQualityPreset = 'low' | 'medium' | 'high' | 'very-high';
+
+export type PngSampleCount = 10 | 20 | 30 | 'all';
 
 export interface ExportConfig {
   scope: ExportScope;
@@ -30,6 +36,7 @@ export interface ExportConfig {
   quality: ExportQualityPreset;
   includeAudio: boolean;
   includeCaptions: boolean;
+  pngSampleCount?: PngSampleCount;
 }
 
 export interface ExportFormatOption {
